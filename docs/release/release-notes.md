@@ -2,6 +2,18 @@
 
 Play's "What's new" box takes up to 500 characters per language.
 
+## 1.1.1 (4)
+
+### English
+
+Better display on new Android phones: every screen now fits around the status
+bar, the navigation bar and the keyboard. Performance improvements.
+
+### Arabic
+
+عرض أفضل على هواتف أندرويد الحديثة: كل الشاشات تتلاءم الآن مع شريط الحالة
+وشريط التنقل ولوحة المفاتيح. وتحسينات في الأداء.
+
 ## 1.1.0 (3)
 
 ### English
