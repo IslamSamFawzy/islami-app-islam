@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:islami/core/theme/app_colors.dart';
+import 'package:islami/core/theme/app_system_ui.dart';
 
 abstract class ThemeManager {
   // NOTE: this is the app's single (dark) theme — named `darkTheme` after the
@@ -10,6 +11,10 @@ abstract class ThemeManager {
     fontFamily: 'Janna',
     scaffoldBackgroundColor: AppColors.backgroundColor,
     primaryColor: AppColors.primaryColor,
+    // An AppBar otherwise sends its own style with statusBarColor set
+    // (transparent under Material 3), which makes the engine call the
+    // deprecated Window.setStatusBarColor on every screen with an AppBar.
+    appBarTheme: const AppBarTheme(systemOverlayStyle: AppSystemUi.style),
     bottomNavigationBarTheme: BottomNavigationBarThemeData(
       type: BottomNavigationBarType.fixed,
       backgroundColor: AppColors.primaryColor,
