@@ -26,34 +26,38 @@ class HadithDetailsView extends StatelessWidget {
           color: AppColors.primaryColor,
         ),
       ),
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              args.hadith.title,
-              textAlign: TextAlign.center,
-              textDirection: TextDirection.rtl,
-              style: theme.textTheme.headlineSmall!.copyWith(
-                color: AppColors.primaryColor,
+      // Clear of the navigation bar, which would cover the last lines.
+      body: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                args.hadith.title,
+                textAlign: TextAlign.center,
+                textDirection: TextDirection.rtl,
+                style: theme.textTheme.headlineSmall!.copyWith(
+                  color: AppColors.primaryColor,
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Text(
-                  args.hadith.content,
-                  textAlign: TextAlign.center,
-                  textDirection: TextDirection.rtl,
-                  style: theme.textTheme.bodyLarge!.copyWith(
-                    color: AppColors.textColor,
-                    height: 1.9,
+              const SizedBox(height: 16),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Text(
+                    args.hadith.content,
+                    textAlign: TextAlign.center,
+                    textDirection: TextDirection.rtl,
+                    style: theme.textTheme.bodyLarge!.copyWith(
+                      color: AppColors.textColor,
+                      height: 1.9,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

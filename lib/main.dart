@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'core/di/service_locator.dart' as di;
 import 'core/presentation/connectivity_cubit.dart';
 import 'core/routes/app_routes.dart';
+import 'core/theme/app_system_ui.dart';
 import 'core/theme/theme_manager.dart';
 import 'features/downloads/presentation/bloc/downloads_bloc.dart';
 import 'features/splash/presentation/pages/splash_view.dart';
@@ -16,6 +17,10 @@ void main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
+
+  // Behind the status and navigation bars on every version, not only on the
+  // Android 15+ that forces it (see AppSystemUi).
+  await AppSystemUi.enableEdgeToEdge();
 
   // Initialize dependency injection (GetIt).
   await di.init();
@@ -46,6 +51,12 @@ class MyApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         initialRoute: SplashView.routeName,
         routes: AppRoutes.routes,
+        // One style for the whole app, so a screen without an AppBar (the
+        // Quran tab) still gets light status-bar icons.
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppSystemUi.style,
+          child: child!,
+        ),
       ),
     );
   }

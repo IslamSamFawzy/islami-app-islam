@@ -47,7 +47,13 @@ class _AzkarViewBody extends StatelessWidget {
 
           final azkar = state.collection!.azkar;
           return ListView.separated(
-            padding: const EdgeInsets.all(16),
+            // The list scrolls under the navigation bar but ends above it.
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              16 + MediaQuery.paddingOf(context).bottom,
+            ),
             itemCount: azkar.length,
             separatorBuilder: (_, _) => const SizedBox(height: 14),
             itemBuilder: (context, index) {

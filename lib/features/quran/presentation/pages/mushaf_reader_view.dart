@@ -93,6 +93,9 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     final target = await showModalBottomSheet<MushafTarget>(
       context: context,
       isScrollControlled: true,
+      // With the keyboard up the sheet would otherwise grow under the status
+      // bar, the clock over the tabs.
+      useSafeArea: true,
       backgroundColor: AppColors.backgroundColor,
       builder: (_) => MushafGoToSheet(currentPage: bloc.state.page),
     );

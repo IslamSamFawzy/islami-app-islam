@@ -50,34 +50,38 @@ class QuranTextAboutView extends StatelessWidget {
           fontWeight: FontWeight.bold,
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          for (final credit in _credits) ...[
-            Text(
-              credit.title,
-              style: theme.textTheme.titleMedium!.copyWith(
-                color: AppColors.primaryColor,
+      // Clear of the navigation bar, which would cover the last link.
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            for (final credit in _credits) ...[
+              Text(
+                credit.title,
+                style: theme.textTheme.titleMedium!.copyWith(
+                  color: AppColors.primaryColor,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              credit.body,
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: AppColors.textColor,
+              const SizedBox(height: 6),
+              Text(
+                credit.body,
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  color: AppColors.textColor,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            SelectableText(
-              credit.link,
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: AppColors.primaryColor,
-                decoration: TextDecoration.underline,
+              const SizedBox(height: 4),
+              SelectableText(
+                credit.link,
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  color: AppColors.primaryColor,
+                  decoration: TextDecoration.underline,
+                ),
               ),
-            ),
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

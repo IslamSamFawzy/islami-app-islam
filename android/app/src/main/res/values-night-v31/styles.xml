@@ -18,5 +18,12 @@
          This Theme is only used starting with V2 of Flutter's Android embedding. -->
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
+        <!-- Edge to edge (see lib/core/theme/app_system_ui.dart): the app
+             draws behind both bars, so they are transparent here rather
+             than through Window.setStatusBarColor/setNavigationBarColor,
+             which Android 15 deprecates. Android keeps its contrast scrim
+             behind the 3-button navigation icons. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>
