@@ -71,6 +71,8 @@ So the routes are:
 
 Both are owner decisions. Neither is in 1.1.1.
 
+Decision (2026-12-11): deferred until we upgrade Flutter to 3.44+; then AGP and the flag go in together, with a full release walkthrough.
+
 ## Release walkthrough (1.1.1 code, release build, Android 16 emulator)
 
 Release APK, R8 as shipped, build 4005 (emulator only). Screenshots are in
