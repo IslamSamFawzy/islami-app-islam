@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/presentation/view_status.dart';
 import '../../../../core/services/connectivity_service.dart';
 import '../../../../core/usecase/usecase.dart';
 import '../../domain/entities/adhan_settings.dart';
+import '../../domain/entities/prayer_name.dart';
 import '../../domain/entities/prayer_times.dart';
 import '../../domain/services/adhan_prayer_policy.dart';
 import '../../domain/services/adhan_scheduler.dart';
@@ -45,6 +47,16 @@ class TimeBloc extends Bloc<TimeEvent, TimeState> {
 
   /// How close to the end of the month counts as "about to run out".
   static const int _prefetchWindowDays = 5;
+
+  /// How often, at most, the downloaded days are read again while the next
+  /// prayer is not known (offline after Isha on a month's last day).
+  static const Duration _rereadDaysEvery = Duration(minutes: 15);
+
+  /// Every downloaded day from now on: what the countdown and the alarms are
+  /// worked out from. After Isha the next prayer is tomorrow's Fajr, which is
+  /// only here, not in today's schedule.
+  List<PrayerTimes> _days = const [];
+  DateTime? _daysReadAt;
 
   Timer? _ticker;
   StreamSubscription<bool>? _connectivitySub;
@@ -105,16 +117,17 @@ class TimeBloc extends Bloc<TimeEvent, TimeState> {
       ),
       (cached) async {
         final times = cached.data;
-        await _syncAdhans(state.settings);
+        await _readDays();
+        await _syncAdhans(state.settings, reread: false);
         final next = _nextPrayer(times);
         emit(
-          state.copyWith(
-            status: ViewStatus.success,
-            prayerTimes: times,
-            isFromCache: cached.fromCache,
-            nextPrayerName: next.name,
-            countdown: next.countdown,
-          ),
+          state
+              .copyWith(
+                status: ViewStatus.success,
+                prayerTimes: times,
+                isFromCache: cached.fromCache,
+              )
+              .withNextPrayer(next.name, next.countdown),
         );
         _startTicker();
       },
@@ -133,17 +146,20 @@ class TimeBloc extends Bloc<TimeEvent, TimeState> {
     }
   }
 
-  void _onTick(_TickEvent event, Emitter<TimeState> emit) {
+  Future<void> _onTick(_TickEvent event, Emitter<TimeState> emit) async {
     final times = state.prayerTimes;
     if (times == null) return;
 
-    final next = _nextPrayer(times);
-    emit(
-      state.copyWith(
-        nextPrayerName: next.name,
-        countdown: next.countdown,
-      ),
-    );
+    var next = _nextPrayer(times);
+    // Past the last known prayer: tomorrow may have arrived in the cache
+    // since (the month was prefetched, or the app came back online).
+    final readAt = _daysReadAt;
+    if (next.countdown == null &&
+        (readAt == null || clock().difference(readAt) >= _rereadDaysEvery)) {
+      await _readDays();
+      next = _nextPrayer(times);
+    }
+    emit(state.withNextPrayer(next.name, next.countdown));
   }
 
   /// The volume icon on the prayer card: the master switch, and nothing else.
@@ -173,6 +189,11 @@ class TimeBloc extends Bloc<TimeEvent, TimeState> {
     }
   }
 
+  /// What the 30-second ticker does, for a test that moves [clock] instead
+  /// of waiting.
+  @visibleForTesting
+  void tick() => add(const _TickEvent());
+
   void _startTicker() {
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -182,13 +203,26 @@ class TimeBloc extends Bloc<TimeEvent, TimeState> {
 
   /// The next prayer's name and how long until it — the pair both the first
   /// load and every tick put on screen.
-  ({String name, Duration countdown}) _nextPrayer(PrayerTimes times) {
-    final next = nextPrayerCalculator.findNext(times);
-    if (next == null) return (name: '', countdown: Duration.zero);
-    return (
-      name: next.name,
-      countdown: next.time.difference(DateTime.now()),
-    );
+  ///
+  /// It is looked for across every downloaded day, so after Isha it is
+  /// tomorrow's Fajr, also on a month's last day once next month is cached.
+  /// When tomorrow is not downloaded (offline, next month never fetched), the
+  /// next prayer is still Fajr, but its time is unknown: no countdown rather
+  /// than a made-up one.
+  ({String name, Duration? countdown}) _nextPrayer(PrayerTimes today) {
+    final now = clock();
+    final next = nextPrayerCalculator.findNext([today, ..._days], now);
+    if (next == null) return (name: PrayerName.fajr.label, countdown: null);
+    return (name: next.name, countdown: next.time.difference(now));
+  }
+
+  /// Reads the downloaded days again, fetching next month first when this
+  /// one is about to run out and there is a connection.
+  Future<void> _readDays() async {
+    await _prefetchIfMonthIsEnding();
+    final result = await getUpcomingPrayerDays(const NoParams());
+    _days = result.getOrElse(() => _days);
+    _daysReadAt = clock();
   }
 
   /// Arms the native adhan alarms for the prayers [settings] asks for, or
@@ -197,16 +231,16 @@ class TimeBloc extends Bloc<TimeEvent, TimeState> {
   /// Every downloaded day is sent, so the device keeps firing at the right
   /// minute for weeks without the app being opened. With nothing downloaded
   /// yet there is nothing to arm, and the alarms already set keep running.
-  Future<void> _syncAdhans(AdhanSettings settings) async {
+  ///
+  /// [reread] is false only when the days were just read.
+  Future<void> _syncAdhans(AdhanSettings settings, {bool reread = true}) async {
     if (!settings.enabled) {
       await adhanScheduler.cancel();
       return;
     }
 
-    await _prefetchIfMonthIsEnding();
-
-    final result = await getUpcomingPrayerDays(const NoParams());
-    final days = result.getOrElse(() => const []);
+    if (reread) await _readDays();
+    final days = _days;
     // Nothing downloaded yet (first run offline): the alarms already set are
     // the best guess there is, so leave them be.
     if (days.isEmpty) return;

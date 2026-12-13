@@ -150,34 +150,70 @@ void main() {
   });
 
   group('AdhanNextPrayerCalculator', () {
+    final calculator = AdhanNextPrayerCalculator();
+    // A fixed evening, 21:30 on the last day of a month.
+    final now = DateTime(2026, 9, 30, 21, 30);
+
+    PrayerTimes dayOf(DateTime date) => _schedule([
+          Prayer(name: 'Fajr', time: date.add(const Duration(hours: 4))),
+          Prayer(name: 'Sunrise', time: date.add(const Duration(hours: 6))),
+          Prayer(name: 'Dhuhr', time: date.add(const Duration(hours: 12))),
+          Prayer(name: 'Asr', time: date.add(const Duration(hours: 15))),
+          Prayer(name: 'Maghrib', time: date.add(const Duration(hours: 18))),
+          Prayer(name: 'Isha', time: date.add(const Duration(hours: 19))),
+        ]);
+
     test('picks the earliest prayer still ahead', () {
-      final now = DateTime.now();
       final times = _schedule([
         Prayer(name: 'Fajr', time: now.subtract(const Duration(hours: 2))),
         Prayer(name: 'Dhuhr', time: now.add(const Duration(hours: 1))),
         Prayer(name: 'Asr', time: now.add(const Duration(hours: 4))),
       ]);
 
-      expect(AdhanNextPrayerCalculator().findNext(times)?.name, 'Dhuhr');
+      expect(calculator.findNext([times], now)?.name, 'Dhuhr');
     });
 
     test('never picks Sunrise', () {
-      final now = DateTime.now();
       final times = _schedule([
         Prayer(name: 'Sunrise', time: now.add(const Duration(minutes: 10))),
         Prayer(name: 'Dhuhr', time: now.add(const Duration(hours: 3))),
       ]);
 
-      expect(AdhanNextPrayerCalculator().findNext(times)?.name, 'Dhuhr');
+      expect(calculator.findNext([times], now)?.name, 'Dhuhr');
     });
 
-    test('returns null once the day is done', () {
-      final now = DateTime.now();
-      final times = _schedule([
-        Prayer(name: 'Isha', time: now.subtract(const Duration(minutes: 5))),
-      ]);
+    test("after Isha it is tomorrow's Fajr", () {
+      final today = dayOf(DateTime(2026, 9, 30));
+      final tomorrow = dayOf(DateTime(2026, 10, 1)); // next month's first day
 
-      expect(AdhanNextPrayerCalculator().findNext(times), isNull);
+      final next = calculator.findNext([today, tomorrow], now);
+
+      expect(next?.name, 'Fajr');
+      expect(next?.time, DateTime(2026, 10, 1, 4));
+    });
+
+    test('the order of the days does not matter', () {
+      final today = dayOf(DateTime(2026, 9, 30));
+      final tomorrow = dayOf(DateTime(2026, 10, 1));
+
+      expect(
+        calculator.findNext([tomorrow, today], DateTime(2026, 9, 30, 13)),
+        Prayer(name: 'Asr', time: DateTime(2026, 9, 30, 15)),
+      );
+    });
+
+    test('a prayer at this very minute is already in progress', () {
+      final today = dayOf(DateTime(2026, 9, 30));
+
+      expect(
+        calculator.findNext([today], DateTime(2026, 9, 30, 12))?.name,
+        'Asr',
+      );
+    });
+
+    test('returns null when no known day has a prayer left', () {
+      expect(calculator.findNext([dayOf(DateTime(2026, 9, 30))], now), isNull);
+      expect(calculator.findNext(const [], now), isNull);
     });
   });
 }

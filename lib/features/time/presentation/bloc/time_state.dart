@@ -4,7 +4,10 @@ class TimeState extends Equatable {
   final ViewStatus status;
   final PrayerTimes? prayerTimes;
   final String nextPrayerName;
-  final Duration countdown;
+
+  /// Time left until [nextPrayerName], or `null` when its time is not known:
+  /// after Isha with tomorrow not downloaded (offline at the end of a month).
+  final Duration? countdown;
 
   /// Which adhans the user has asked for; persisted, so it survives a restart.
   final AdhanSettings settings;
@@ -19,7 +22,7 @@ class TimeState extends Equatable {
     this.status = ViewStatus.initial,
     this.prayerTimes,
     this.nextPrayerName = '',
-    this.countdown = Duration.zero,
+    this.countdown,
     required this.settings,
     this.errorMessage = '',
     this.isFromCache = false,
@@ -36,7 +39,6 @@ class TimeState extends Equatable {
     ViewStatus? status,
     PrayerTimes? prayerTimes,
     String? nextPrayerName,
-    Duration? countdown,
     AdhanSettings? settings,
     String? errorMessage,
     bool? isFromCache,
@@ -45,12 +47,24 @@ class TimeState extends Equatable {
       status: status ?? this.status,
       prayerTimes: prayerTimes ?? this.prayerTimes,
       nextPrayerName: nextPrayerName ?? this.nextPrayerName,
-      countdown: countdown ?? this.countdown,
+      countdown: countdown,
       settings: settings ?? this.settings,
       errorMessage: errorMessage ?? this.errorMessage,
       isFromCache: isFromCache ?? this.isFromCache,
     );
   }
+
+  /// This state with the next prayer replaced; a `null` [countdown] stays
+  /// `null`, which [copyWith] could not express.
+  TimeState withNextPrayer(String name, Duration? countdown) => TimeState(
+        status: status,
+        prayerTimes: prayerTimes,
+        nextPrayerName: name,
+        countdown: countdown,
+        settings: settings,
+        errorMessage: errorMessage,
+        isFromCache: isFromCache,
+      );
 
   @override
   List<Object?> get props => [

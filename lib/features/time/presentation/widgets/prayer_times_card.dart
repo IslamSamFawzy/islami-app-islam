@@ -23,8 +23,9 @@ class PrayerTimesCard extends StatefulWidget {
   /// it is the only one that stays highlighted.
   final String? nextPrayerName;
 
-  /// Countdown shown in the "Next Pray - HH:MM" row.
-  final Duration countdown;
+  /// Countdown shown in the "Next Pray - HH:MM" row; `null` when the next
+  /// prayer's time is not known, and the row names it instead.
+  final Duration? countdown;
 
   /// Whether the mute icon shows the muted state.
   final bool muted;
@@ -36,7 +37,7 @@ class PrayerTimesCard extends StatefulWidget {
     super.key,
     required this.prayerTimes,
     this.nextPrayerName,
-    this.countdown = Duration.zero,
+    this.countdown,
     this.muted = false,
     this.onToggleMute,
   });
@@ -57,6 +58,15 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
     final prayers = widget.prayerTimes.prayers;
     final next = prayers.indexWhere((p) => p.name == widget.nextPrayerName);
     _currentIndex = next < 0 ? 0 : next;
+  }
+
+  /// `HH:MM` to go, or the prayer's name when its time is not known (never
+  /// a `00:00` that suggests it is starting).
+  String _nextLabel() {
+    final countdown = widget.countdown;
+    if (countdown != null) return formatCountdown(countdown);
+    final name = widget.nextPrayerName ?? '';
+    return name.isEmpty ? '--:--' : name;
   }
 
   @override
@@ -153,7 +163,7 @@ class _PrayerTimesCardState extends State<PrayerTimesCard> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'Next Pray - ${formatCountdown(widget.countdown)}',
+                  'Next Pray - ${_nextLabel()}',
                   style: Theme.of(context).textTheme.bodyLarge!.copyWith(
                     color: AppColors.titleTextColor,
                     fontWeight: FontWeight.bold,

@@ -4,6 +4,7 @@ import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:islami/core/cache/cache_result.dart';
 import 'package:islami/core/error/failures.dart';
+import 'package:islami/core/presentation/view_status.dart';
 import 'package:islami/core/services/connectivity_service.dart';
 import 'package:islami/features/time/domain/entities/adhan_settings.dart';
 import 'package:islami/features/time/domain/entities/adhan_schedule.dart';
@@ -90,6 +91,9 @@ class _FakeRepository implements PrayerRepository {
   List<PrayerTimes> upcoming;
   int prefetches = 0;
 
+  /// What prefetching next month adds to [upcoming], if the network gives it.
+  List<PrayerTimes> nextMonth = const [];
+
   _FakeRepository(this.times, {List<PrayerTimes>? upcoming})
       : upcoming = upcoming ?? [times];
 
@@ -104,13 +108,17 @@ class _FakeRepository implements PrayerRepository {
   @override
   Future<Either<Failure, Unit>> prefetchNextMonth() async {
     prefetches++;
+    upcoming = [...upcoming, ...nextMonth];
+    nextMonth = const [];
     return const Right(unit);
   }
 }
 
 class _FakeConnectivity implements ConnectivityService {
+  bool online = true;
+
   @override
-  Future<bool> get isConnected async => true;
+  Future<bool> get isConnected async => online;
   @override
   Stream<bool> get onConnectivityChanged => const Stream.empty();
 }
@@ -143,6 +151,7 @@ void main() {
   late _FakeSettingsRepository settings;
   late _FakePermission permission;
   late _FakeRepository prayers;
+  late _FakeConnectivity connectivity;
   late TimeBloc bloc;
 
   TimeBloc build({DateTime Function()? clock}) {
@@ -154,7 +163,7 @@ void main() {
       adhanScheduler: scheduler,
       adhanPrayerPolicy: DefaultAdhanPrayerPolicy(),
       nextPrayerCalculator: AdhanNextPrayerCalculator(),
-      connectivityService: _FakeConnectivity(),
+      connectivityService: connectivity,
       ensureAdhanPermitted: EnsureAdhanPermitted(
         repository: settings,
         notificationPermission: permission,
@@ -172,6 +181,7 @@ void main() {
 
   setUp(() {
     scheduler = _FakeScheduler();
+    connectivity = _FakeConnectivity();
     permission = _FakePermission();
     prayers = _FakeRepository(times, upcoming: [times, tomorrow]);
     settings = _FakeSettingsRepository(AdhanSettings.defaults);
@@ -311,5 +321,118 @@ void main() {
     expect(settings.settings.enabled, isFalse);
     expect(scheduler.scheduled, isEmpty);
     expect(scheduler.cancels, greaterThanOrEqualTo(1));
+  });
+
+  group('the next prayer', () {
+    // A day of the cached month, at fixed clock times.
+    PrayerTimes dayAt(DateTime date) {
+      Prayer at(String name, int h, int m) => Prayer(
+            name: name,
+            time: DateTime(date.year, date.month, date.day, h, m),
+          );
+      return PrayerTimes(
+        weekday: 'Wednesday',
+        gregorianDate: '${date.day} Sep',
+        gregorianYear: '${date.year}',
+        hijriDate: '18 Rab',
+        hijriYear: '1448',
+        prayers: [
+          at('Fajr', 4, 0),
+          at('Sunrise', 5, 30),
+          at('Dhuhr', 11, 50),
+          at('Asr', 15, 10),
+          at('Maghrib', 17, 40),
+          at('Isha', 19, 0),
+        ],
+      );
+    }
+
+    final sep24 = dayAt(DateTime(2026, 9, 24));
+    final sep25 = dayAt(DateTime(2026, 9, 25));
+    final sep30 = dayAt(DateTime(2026, 9, 30)); // the month's last day
+    final oct1 = dayAt(DateTime(2026, 10, 1));
+
+    test("after Isha it counts down to tomorrow's Fajr", () async {
+      prayers = _FakeRepository(sep24, upcoming: [sep25]);
+      bloc = build(clock: () => DateTime(2026, 9, 24, 21, 30));
+
+      await load();
+
+      expect(bloc.state.nextPrayerName, 'Fajr');
+      expect(bloc.state.countdown, const Duration(hours: 6, minutes: 30));
+    });
+
+    test('just after midnight it counts down to that morning', () async {
+      var now = DateTime(2026, 9, 30, 23, 50);
+      prayers = _FakeRepository(sep30, upcoming: [oct1]);
+      bloc = build(clock: () => now);
+      await load();
+      expect(bloc.state.countdown, const Duration(hours: 4, minutes: 10));
+
+      // The card still shows yesterday's schedule; the ticker carries on.
+      now = DateTime(2026, 10, 1, 0, 10);
+      bloc.tick();
+      await bloc.stream.firstWhere(
+        (s) => s.countdown == const Duration(hours: 3, minutes: 50),
+      );
+
+      expect(bloc.state.nextPrayerName, 'Fajr');
+    });
+
+    test("on the month's last day tomorrow comes from next month", () async {
+      // Adhans off: the countdown needs next month all the same.
+      settings.settings = AdhanSettings.defaults.copyWith(enabled: false);
+      prayers = _FakeRepository(sep30, upcoming: [sep30])..nextMonth = [oct1];
+      bloc = build(clock: () => DateTime(2026, 9, 30, 21, 30));
+
+      await load();
+
+      expect(prayers.prefetches, 1);
+      expect(bloc.state.nextPrayerName, 'Fajr');
+      expect(bloc.state.countdown, const Duration(hours: 6, minutes: 30));
+    });
+
+    test('offline with next month not cached: Fajr, no countdown, no 00:00',
+        () async {
+      connectivity.online = false;
+      prayers = _FakeRepository(sep30, upcoming: const []);
+      var now = DateTime(2026, 9, 30, 21, 30);
+      bloc = build(clock: () => now);
+
+      await load();
+
+      expect(prayers.prefetches, 0);
+      expect(bloc.state.status, ViewStatus.success);
+      expect(bloc.state.nextPrayerName, 'Fajr');
+      expect(bloc.state.countdown, isNull);
+
+      // Back online later that night: the next read fetches it.
+      connectivity.online = true;
+      prayers.nextMonth = [oct1];
+      now = DateTime(2026, 9, 30, 22, 0);
+      bloc.tick();
+      await bloc.stream.firstWhere((s) => s.countdown != null);
+
+      expect(bloc.state.countdown, const Duration(hours: 6));
+    });
+
+    test("after Isha tomorrow's Fajr adhan is armed", () async {
+      // Real instants, as the native alarms only take future ones: today's
+      // Isha an hour ago, tomorrow's Fajr eleven hours ahead.
+      final today = day(const Duration(hours: -9));
+      final next = day(const Duration(hours: 15));
+      prayers = _FakeRepository(today, upcoming: [next]);
+      bloc = build();
+
+      await load();
+
+      final fajr = scheduler.scheduled.last.firstWhere((a) => a.name == 'Fajr');
+      expect(fajr.times, [next.prayers.first.time]);
+      expect(bloc.state.nextPrayerName, 'Fajr');
+      expect(
+        bloc.state.countdown!.inMinutes,
+        inInclusiveRange(11 * 60 - 1, 11 * 60),
+      );
+    });
   });
 }
