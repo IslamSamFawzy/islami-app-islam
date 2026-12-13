@@ -44,46 +44,55 @@ after it.
 
 ### Recording (1.2.0, versionCode 5)
 
-`fgs-video/islami-fgs-mediaplayback-1.2.0.mp4`:
-- One continuous take with no cuts: 4 min 31 s, 720x1560, H.264, 31.6 MB.
-- Recorded on a Galaxy S24 Ultra (Android 17) from a release build of
-  1.2.0 (5), signed with the upload key.
+`fgs-video/islami-fgs-mediaplayback-1.2.0.mp4` is one continuous take with
+no cuts:
+- 75 s, 720x1604, H.264 (`adb screenrecord`), 2.1 MB.
+- sha256 `518f05f8738ba1c07ab651924cb3e12002106405564b59e2ce8ca4945b080013`.
 
-That build differed in two temporary ways, neither committed:
-- It ran under the package id `com.thecofounderstudio.islami.test`, next to
-  the Play-installed app.
-- It scheduled one test adhan 50 s after the Time tab opened.
+It was recorded on the Android 16 emulator (Pixel 9 Pro XL image, API 36),
+using a release build of this code under the app's own package id. That
+build was an emulator-only build, versionCode 4010, never uploaded. The take
+shows no personal content: the one other notification is Android's
+"Physical keyboards configured".
 
-The phone's clock was not changed. Exact alarms were allowed for the test
-package.
+For the take only:
+- The emulator's clock was set to 05:09:22, 38 s before the Fajr adhan the
+  app had armed (`settings put global auto_time 0`, `cmd alarm set-time`).
+- Exact alarms were allowed for the app.
 
-The notification shade never opens in the take, so no other app's
-notification shows. The media controls come from the status-bar media chip.
-The system log showed no other app posting a notification during the take.
+Both were restored straight after: `auto_time 1`, and SCHEDULE_EXACT_ALARM
+set back to `default`. Nothing in the app was changed for the recording:
+the adhan is the real Fajr alarm.
 
-Times are the phone's clock, shown in the status bar:
+This take replaces a 4 min 31 s take from a physical phone, which was
+committed with the first 1.2.0 (5) build. That file had already been
+pushed, so it is replaced, not removed from the history.
 
-| Clock | What it shows |
-|---|---|
-| 10:42 | The app opens; Time tab |
-| 10:42–10:43 | Radio → Reciters → a reciter → Al-Ma'idah plays; the mini-player, then the full player with its queue |
-| 10:43 | Home: the recitation keeps playing. The status-bar chip opens the media controls (seek bar, Stop, previous, pause, next) |
-| 10:43:28 | The adhan starts: its notification posts, and the recitation pauses |
-| 10:43 | Media controls again: paused. Play is pressed and refused, because the adhan is playing |
-| 10:43–10:46 | Home screen while the adhan plays (3 min 25 s) |
-| 10:46:53 | The adhan ends, and the recitation resumes by itself |
-| 10:47 | Media controls: playing. Stop is pressed: playback, the notification and the service end |
+Times are the emulator's clock, shown in the status bar. "Media" is the
+media session's state at that moment (`dumpsys media_session`):
 
-`adb screenrecord` records no audio. During the take:
-- The media session reported PLAYING until the adhan started, PAUSED while
-  it played (including after the refused Play), PLAYING when it ended, and
-  NONE after Stop.
-- `dumpsys activity services` showed `AdhanService` running from 22:43:28
-  to 22:46:53.
+| Video | Clock | What it shows | Media |
+|---|---|---|---|
+| 0-9 s | 05:09 | Radio → Reciters → Maher al-Muaiqly: play is pressed on Al-Baqarah; the mini-player shows it playing | PLAYING |
+| 9-13 s | 05:09 | Home, then the notification shade: the media controls (سورة البقرة, pause, previous/next, Stop) | PLAYING |
+| 13-38 s | 05:09 | The recitation plays in the background, the controls in the shade | PLAYING |
+| 38 s | 05:10:00 | The adhan starts: "الأذان / حان وقت صلاة الفجر" with "إيقاف" posts, and the recitation pauses (Play shows) | PAUSED |
+| 38-52 s | 05:10 | The adhan plays | PAUSED |
+| 52 s | 05:10:13 | "إيقاف" on the adhan notification is tapped: the adhan and its notification end, and the recitation resumes by itself (Pause shows) | PLAYING |
+| 52-62 s | 05:10 | The recitation plays again | PLAYING |
+| 62 s | 05:10:26 | Stop on the media controls is tapped: playback, the media controls and the notification end | NONE |
+| 62-75 s | 05:10 | The shade with no media controls, then closed | NONE |
 
-The same build, on the same phone, also showed the adhan on the lock screen
-in full, with Stop working without unlocking. Stills are in
-`walkthrough-1.2.0/`, shots 13–17.
+`adb screenrecord` records no audio. During the take,
+`dumpsys activity services` showed:
+- `AdhanService` running from 05:10:00 until the "إيقاف" tap, and gone
+  after it.
+- In a rehearsal on the same build, `AdhanService` running in the
+  foreground with type `mediaPlayback` (`isForeground=true`,
+  `types=0x00000002`).
+
+The lock-screen stills (the adhan shown in full, with Stop working without
+unlocking) are in `walkthrough-1.2.0/`.
 
 ## What the service does (1.0–1.1.1: AdhanService only)
 
