@@ -2,6 +2,26 @@
 
 Play's "What's new" box takes up to 500 characters per language.
 
+## 1.2.0 (5)
+
+### English
+
+Listen to the Quran in the background: a reciter's suras play one after
+another, streamed or downloaded, with controls in the notification, on the
+lock screen and on your headset, and a mini-player on every tab. The adhan
+always comes first: it pauses the recitation, which carries on afterwards.
+The adhan notification now shows on the lock screen. Morning and evening
+azkar now follow Hisn al-Muslim in full, with each dhikr's virtue and source.
+Mushaf lines are fuller.
+
+### Arabic
+
+استمع إلى القرآن في الخلفية: سور القارئ تتوالى واحدة بعد أخرى، بثًّا أو من
+التنزيلات، مع أزرار التحكم في الإشعار وشاشة القفل وسماعة الرأس، ومشغّل صغير في
+كل تبويب. والأذان أولًا دائمًا: يوقف التلاوة مؤقتًا ثم تُستأنف بعده. ويظهر إشعار
+الأذان الآن على شاشة القفل. وأذكار الصباح والمساء صارت كاملة من حصن المسلم، مع
+فضل كل ذكر وتخريجه. وأسطر المصحف أكثر امتلاءً.
+
 ## 1.1.1 (4)
 
 ### English

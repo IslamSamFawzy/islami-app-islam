@@ -3,7 +3,89 @@
 Play asks every app that declares a foreground service type to justify it in
 the console, and for `mediaPlayback` it asks for a short screen recording.
 
-## What the service does
+## 1.2.0 (5): two services of type mediaPlayback
+
+1.2.0 adds background Quran playback, so the app now runs two foreground
+services, both of type `mediaPlayback`:
+
+1. `AdhanService` (the app's own), as before: plays the adhan at a prayer
+   time the user switched on, with a notification that has **Stop**.
+2. `com.ryanheise.audioservice.AudioService` (the audio_service library):
+   plays the Quran recitation or Quran radio the user started in the app,
+   while the app is in the background or the screen is locked, with a media
+   notification (previous / play-pause / next / stop) and lock-screen
+   controls. It leaves the foreground as soon as playback is paused, and
+   stops with the notification's Stop or at the end of the queue.
+
+The adhan always takes precedence: it pauses the recitation, which resumes
+after it.
+
+### Declaration text for 1.2.0 (Play Console → App content → Foreground service permissions)
+
+> Islami is a prayer-times and Quran app. It uses foreground services of type
+> mediaPlayback for two user-facing audio features:
+>
+> 1. Adhan: when a prayer time the user has switched on arrives, the app plays
+>    the adhan (the call to prayer, two to three minutes of audio), including
+>    when the app is closed. The notification names the prayer and has a Stop
+>    button that ends the audio and the service. Users switch each prayer, or
+>    all of them, off in the app's settings.
+> 2. Quran recitation and Quran radio: when the user presses play on a sura or
+>    a radio station, playback continues while the app is in the background
+>    or the screen is locked, as in any audio player. A media notification and
+>    the lock screen show what is playing with play/pause, previous, next and
+>    Stop; Stop ends the audio and the service, and pausing takes the service
+>    out of the foreground.
+>
+> Both start only from the user's own action (switching the adhan on, or
+> pressing play) and do nothing but play audio to the user. If the adhan
+> starts during a recitation, the recitation pauses and resumes when the
+> adhan ends.
+
+### Recording (1.2.0, versionCode 5)
+
+`fgs-video/islami-fgs-mediaplayback-1.2.0.mp4`:
+- One continuous take with no cuts: 4 min 31 s, 720x1560, H.264, 31.6 MB.
+- Recorded on a Galaxy S24 Ultra (Android 17) from a release build of
+  1.2.0 (5), signed with the upload key.
+
+That build differed in two temporary ways, neither committed:
+- It ran under the package id `com.thecofounderstudio.islami.test`, next to
+  the Play-installed app.
+- It scheduled one test adhan 50 s after the Time tab opened.
+
+The phone's clock was not changed. Exact alarms were allowed for the test
+package.
+
+The notification shade never opens in the take, so no other app's
+notification shows. The media controls come from the status-bar media chip.
+The system log showed no other app posting a notification during the take.
+
+Times are the phone's clock, shown in the status bar:
+
+| Clock | What it shows |
+|---|---|
+| 10:42 | The app opens; Time tab |
+| 10:42–10:43 | Radio → Reciters → a reciter → Al-Ma'idah plays; the mini-player, then the full player with its queue |
+| 10:43 | Home: the recitation keeps playing. The status-bar chip opens the media controls (seek bar, Stop, previous, pause, next) |
+| 10:43:28 | The adhan starts: its notification posts, and the recitation pauses |
+| 10:43 | Media controls again: paused. Play is pressed and refused, because the adhan is playing |
+| 10:43–10:46 | Home screen while the adhan plays (3 min 25 s) |
+| 10:46:53 | The adhan ends, and the recitation resumes by itself |
+| 10:47 | Media controls: playing. Stop is pressed: playback, the notification and the service end |
+
+`adb screenrecord` records no audio. During the take:
+- The media session reported PLAYING until the adhan started, PAUSED while
+  it played (including after the refused Play), PLAYING when it ended, and
+  NONE after Stop.
+- `dumpsys activity services` showed `AdhanService` running from 22:43:28
+  to 22:46:53.
+
+The same build, on the same phone, also showed the adhan on the lock screen
+in full, with Stop working without unlocking. Stills are in
+`walkthrough-1.2.0/`, shots 13–17.
+
+## What the service does (1.0–1.1.1: AdhanService only)
 
 `AdhanService` (`android/app/src/main/kotlin/.../AdhanService.kt`) plays the
 adhan — a two to three minute recitation — at a prayer time, from
