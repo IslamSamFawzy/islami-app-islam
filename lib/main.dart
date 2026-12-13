@@ -13,14 +13,12 @@ import 'features/splash/presentation/pages/splash_view.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
-
-  // Behind the status and navigation bars on every version, not only on the
-  // Android 15+ that forces it (see AppSystemUi).
-  await AppSystemUi.enableEdgeToEdge();
+  // Portrait, and behind the status and navigation bars on every version, not
+  // only on the Android 15+ that forces it. Not awaited, and made again when
+  // the app comes to the front: the media session may have started it with
+  // no activity (see AppSystemUi.apply).
+  AppSystemUi.apply();
+  AppLifecycleListener(onResume: AppSystemUi.apply);
 
   // Initialize dependency injection (GetIt).
   await di.init();

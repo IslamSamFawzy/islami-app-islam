@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 /// How the app sits under the status and navigation bars.
@@ -26,7 +28,23 @@ abstract class AppSystemUi {
     systemNavigationBarContrastEnforced: true,
   );
 
-  /// Called once before the first frame.
   static Future<void> enableEdgeToEdge() =>
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
+  /// Portrait, edge to edge: asked of the activity at launch and again each
+  /// time the app comes to the front.
+  ///
+  /// Never awaited. The media session can start the app with no activity (a
+  /// headset's Play, the system's media card): Android then runs `main()`
+  /// alone, the engine leaves these calls unanswered, and awaiting one would
+  /// hold startup until the app is opened, and then for good (an ANR).
+  static void apply() {
+    unawaited(
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]),
+    );
+    unawaited(enableEdgeToEdge());
+  }
 }
