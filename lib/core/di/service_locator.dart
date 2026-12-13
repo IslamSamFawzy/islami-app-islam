@@ -98,6 +98,7 @@ import '../services/background_audio.dart';
 import '../services/compass_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/declination_service.dart';
+import '../services/last_played_store.dart';
 import '../services/download_service.dart';
 import '../services/location_service.dart';
 import '../services/notification_service.dart';
@@ -134,7 +135,10 @@ Future<void> init() async {
   // One background player (media notification, lock screen, headset). It
   // yields to the adhan: nothing starts while the adhan sounds.
   sl.registerLazySingleton<PlaybackGate>(() => AdhanPlaybackGate());
-  final audioPlayerService = await startBackgroundAudio(gate: sl());
+  final audioPlayerService = await startBackgroundAudio(
+    gate: sl(),
+    lastPlayed: JsonLastPlayedStore(sl()),
+  );
   sl.registerLazySingleton<AudioPlayerService>(() => audioPlayerService);
   sl.registerLazySingleton<LocationService>(() => GeolocatorLocationService());
   sl.registerLazySingleton<CompassService>(() => FlutterCompassService());

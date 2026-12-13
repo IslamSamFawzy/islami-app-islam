@@ -116,6 +116,12 @@ Leaving a screen does not stop its audio; the mini-player (`player` feature,
 on every tab and on the reciter and Downloads screens), the full player and
 the notification do.
 
+Android keeps a resumable media card after playback ends (audio_service
+offers the system its "recent" root), and a headset's Play still reaches the
+app after Stop. Play with nothing loaded therefore brings back what played
+last: `LastPlayedStore` keeps the queue, the track and the position, and
+`GatedAudioHandler.onEmptyPlay` hands such a Play to the service.
+
 Audio focus comes from audio_session, configured as speech: a call or another
 app's audio pauses the player, and it resumes when that ends.
 

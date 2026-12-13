@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../theme/app_colors.dart';
 import 'audio_player_service.dart';
+import 'last_played_store.dart';
 
 /// Starts the background player: audio_service runs [JustAudioHandler] behind
 /// a media session (notification, lock screen, headset and Bluetooth buttons),
@@ -14,8 +15,12 @@ import 'audio_player_service.dart';
 /// Call once, before `runApp`. Recitation is speech, so the session asks for
 /// focus as speech does: a call or another app's audio pauses it, and it
 /// resumes when that ends.
+///
+/// [lastPlayed] keeps what played last, so Play with nothing loaded (the
+/// system's media card, a headset after Stop) brings it back.
 Future<AudioPlayerService> startBackgroundAudio({
   required PlaybackGate gate,
+  required LastPlayedStore lastPlayed,
   String notificationIcon = 'drawable/ic_stat_islami',
 }) async {
   final session = await AudioSession.instance;
@@ -36,7 +41,13 @@ Future<AudioPlayerService> startBackgroundAudio({
       androidStopForegroundOnPause: true,
     ),
   );
-  return AudioPlayerServiceImpl(handler: handler, gate: gate);
+  final service = AudioPlayerServiceImpl(
+    handler: handler,
+    gate: gate,
+    lastPlayed: lastPlayed,
+  );
+  handler.onEmptyPlay = service.resumeLast;
+  return service;
 }
 
 /// Asks the [PlaybackGate] before anything starts: a notification tap, a
@@ -44,11 +55,21 @@ Future<AudioPlayerService> startBackgroundAudio({
 class GatedAudioHandler extends CompositeAudioHandler {
   final PlaybackGate gate;
 
+  /// Asked when Play arrives with nothing loaded — the system's media card
+  /// once the app has stopped, a headset after Stop. True when it took care
+  /// of it.
+  Future<bool> Function()? onEmptyPlay;
+
   GatedAudioHandler(super.inner, {required this.gate});
 
   @override
   Future<void> play() async {
-    if (await gate.allowsPlayback()) await super.play();
+    if (!await gate.allowsPlayback()) return;
+    final restore = onEmptyPlay;
+    if (mediaItem.value == null && restore != null && await restore()) {
+      return;
+    }
+    await super.play();
   }
 
   @override
@@ -79,31 +100,31 @@ class JustAudioHandler extends BaseAudioHandler with SeekHandler {
 
   JustAudioHandler({AudioPlayer? player}) : _player = player ?? AudioPlayer() {
     _subs
-      ..add(_player.playbackEventStream.listen(
-        (_) => _broadcast(),
-        // A failed stream surfaces here; the player stops on its own.
-        onError: (Object _, StackTrace _) => _broadcast(),
-      ))
+      ..add(
+        _player.playbackEventStream.listen(
+          (_) => _broadcast(),
+          // A failed stream surfaces here; the player stops on its own.
+          onError: (Object _, StackTrace _) => _broadcast(),
+        ),
+      )
       ..add(_player.playingStream.listen((_) => _broadcast()))
       ..add(_player.currentIndexStream.listen(_onIndex))
       ..add(_player.durationStream.listen(_onDuration))
-      ..add(_player.processingStateStream.listen((state) {
-        // The end of the queue: let the notification go.
-        if (state == ProcessingState.completed) stop();
-      }));
+      ..add(
+        _player.processingStateStream.listen((state) {
+          // The end of the queue: let the notification go.
+          if (state == ProcessingState.completed) stop();
+        }),
+      );
   }
 
   static MediaItem itemFor(AudioTrack track) => MediaItem(
-        id: track.tag,
-        title: track.title,
-        artist: track.subtitle,
-        album: 'Islami',
-        extras: {
-          _uri: track.uri,
-          _isFile: track.isFile,
-          _isLive: track.isLive,
-        },
-      );
+    id: track.tag,
+    title: track.title,
+    artist: track.subtitle,
+    album: 'Islami',
+    extras: {_uri: track.uri, _isFile: track.isFile, _isLive: track.isLive},
+  );
 
   @override
   Future<void> updateQueue(List<MediaItem> queue) async {
@@ -124,10 +145,9 @@ class JustAudioHandler extends BaseAudioHandler with SeekHandler {
     _queueChanged = false;
     _loading = true;
     try {
-      await _player.setAudioSources(
-        [for (final item in items) _sourceFor(item)],
-        initialIndex: index,
-      );
+      await _player.setAudioSources([
+        for (final item in items) _sourceFor(item),
+      ], initialIndex: index);
     } finally {
       _loading = false;
     }
@@ -153,8 +173,7 @@ class JustAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> skipToPrevious() async {
     // Like any player: back to the start first, the previous track after.
-    if (_player.position > const Duration(seconds: 3) ||
-        !_player.hasPrevious) {
+    if (_player.position > const Duration(seconds: 3) || !_player.hasPrevious) {
       return _player.seek(Duration.zero);
     }
     await _player.seekToPrevious();
@@ -209,10 +228,7 @@ class JustAudioHandler extends BaseAudioHandler with SeekHandler {
           if (!live) MediaControl.skipToNext,
           MediaControl.stop,
         ],
-        systemActions: {
-          if (!live) MediaAction.seek,
-          MediaAction.stop,
-        },
+        systemActions: {if (!live) MediaAction.seek, MediaAction.stop},
         androidCompactActionIndices: live ? const [0] : const [0, 1, 2],
         processingState: switch (_player.processingState) {
           ProcessingState.idle => AudioProcessingState.idle,
@@ -243,6 +259,7 @@ class JustAudioHandler extends BaseAudioHandler with SeekHandler {
 class AudioPlayerServiceImpl implements AudioPlayerService {
   final AudioHandler _handler;
   final PlaybackGate _gate;
+  final LastPlayedStore _lastPlayed;
 
   final _statusController = StreamController<AudioStatus>.broadcast(sync: true);
   final List<StreamSubscription<Object?>> _subs = [];
@@ -254,11 +271,21 @@ class AudioPlayerServiceImpl implements AudioPlayerService {
   bool _loading = false;
   int _request = 0;
 
+  /// The handler's last state while a track of [_queue] was loaded: where
+  /// it was, for [LastPlayed].
+  PlaybackState? _lastState;
+
+  /// What [_remember] last wrote.
+  List<AudioTrack>? _keptQueue;
+  int _keptIndex = -1;
+
   AudioPlayerServiceImpl({
     required AudioHandler handler,
     PlaybackGate gate = const OpenPlaybackGate(),
-  })  : _handler = handler,
-        _gate = gate {
+    LastPlayedStore? lastPlayed,
+  }) : _handler = handler,
+       _gate = gate,
+       _lastPlayed = lastPlayed ?? MemoryLastPlayedStore() {
     _subs
       ..add(_handler.playbackState.listen((_) => _sync()))
       ..add(_handler.mediaItem.listen((_) => _sync()));
@@ -286,15 +313,29 @@ class AudioPlayerServiceImpl implements AudioPlayerService {
   @override
   Stream<AudioProgress> get progressStream async* {
     yield progress;
-    yield* Stream<void>.periodic(const Duration(milliseconds: 250))
-        .map((_) => progress)
-        .distinct();
+    yield* Stream<void>.periodic(
+      const Duration(milliseconds: 250),
+    ).map((_) => progress).distinct();
   }
 
   @override
-  Future<PlayOutcome> playQueue(
-    List<AudioTrack> tracks, {
-    int index = 0,
+  Future<PlayOutcome> playQueue(List<AudioTrack> tracks, {int index = 0}) =>
+      _play(tracks, index);
+
+  /// Play with nothing loaded: the last queue again, where it was left.
+  /// False when there is nothing to bring back.
+  Future<bool> resumeLast() async {
+    if (!_status.isEmpty) return false;
+    final last = _lastPlayed.read();
+    if (last == null) return false;
+    await _play(last.tracks, last.index, from: last.position);
+    return true;
+  }
+
+  Future<PlayOutcome> _play(
+    List<AudioTrack> tracks,
+    int index, {
+    Duration from = Duration.zero,
   }) async {
     assert(index >= 0 && index < tracks.length);
     if (!await _gate.allowsPlayback()) return PlayOutcome.blocked;
@@ -306,13 +347,15 @@ class AudioPlayerServiceImpl implements AudioPlayerService {
     _queue = List.unmodifiable(tracks);
     // Hand the player over before the source changes, so the screen that
     // owned it sees the handover at once.
-    _emit(AudioStatus(
-      tag: tracks[index].tag,
-      isPlaying: _status.isPlaying,
-      isBuffering: true,
-      queue: _queue,
-      index: index,
-    ));
+    _emit(
+      AudioStatus(
+        tag: tracks[index].tag,
+        isPlaying: _status.isPlaying,
+        isBuffering: true,
+        queue: _queue,
+        index: index,
+      ),
+    );
     try {
       await _handler.updateQueue([
         for (final track in tracks) JustAudioHandler.itemFor(track),
@@ -326,6 +369,9 @@ class AudioPlayerServiceImpl implements AudioPlayerService {
     }
     if (request != _request) return PlayOutcome.started;
     _loading = false;
+    if (from > Duration.zero && !tracks[index].isLive) {
+      await _handler.seek(from);
+    }
     await _handler.play();
     _sync();
     return PlayOutcome.started;
@@ -367,6 +413,7 @@ class AudioPlayerServiceImpl implements AudioPlayerService {
 
   @override
   Future<void> stop() async {
+    _remember();
     _request++;
     _loading = false;
     _queue = const [];
@@ -387,27 +434,57 @@ class AudioPlayerServiceImpl implements AudioPlayerService {
   void _sync() {
     final item = _handler.mediaItem.value;
     final state = _handler.playbackState.value;
-    final index =
-        item == null ? -1 : _queue.indexWhere((t) => t.tag == item.id);
+    final index = item == null
+        ? -1
+        : _queue.indexWhere((t) => t.tag == item.id);
     if (index < 0) {
       if (_loading) return;
       // Stopped from outside the app (the notification's Stop, the end of
       // the queue) or never started.
       if (item == null || _queue.isEmpty) {
+        _remember();
         _queue = const [];
         _emit(const AudioStatus());
       }
       return;
     }
-    _emit(AudioStatus(
-      tag: item!.id,
-      isPlaying: state.playing,
-      isBuffering: _loading ||
-          state.processingState == AudioProcessingState.loading ||
-          state.processingState == AudioProcessingState.buffering,
-      queue: _queue,
-      index: index,
-    ));
+    final paused = _status.isPlaying && !state.playing;
+    _lastState = state;
+    _emit(
+      AudioStatus(
+        tag: item!.id,
+        isPlaying: state.playing,
+        isBuffering:
+            _loading ||
+            state.processingState == AudioProcessingState.loading ||
+            state.processingState == AudioProcessingState.buffering,
+        queue: _queue,
+        index: index,
+      ),
+    );
+    // Kept when it changes what Play would bring back: another queue or
+    // track, or a pause (where it stopped).
+    if (paused || !identical(_queue, _keptQueue) || index != _keptIndex) {
+      _remember();
+    }
+  }
+
+  /// Writes what is loaded now as [LastPlayed]; nothing when nothing is.
+  void _remember() {
+    final state = _lastState;
+    final index = _status.index;
+    if (state == null || _queue.isEmpty || index < 0) return;
+    _keptQueue = _queue;
+    _keptIndex = index;
+    // A queue played to its end starts its last track over.
+    final position = state.processingState == AudioProcessingState.completed
+        ? Duration.zero
+        : state.position;
+    unawaited(
+      _lastPlayed.write(
+        LastPlayed(tracks: _queue, index: index, position: position),
+      ),
+    );
   }
 
   void _emit(AudioStatus status) {

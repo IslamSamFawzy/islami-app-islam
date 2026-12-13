@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:islami/core/services/audio_player_service.dart';
 import 'package:islami/core/services/background_audio.dart';
+import 'package:islami/core/services/last_played_store.dart';
 
 /// A stand-in for the just_audio handler: it plays nothing, but reports
 /// through the same subjects the real one does.
@@ -12,6 +13,7 @@ class _FakeHandler extends BaseAudioHandler {
   int pauses = 0;
   int stops = 0;
   int loads = 0;
+  final seeks = <Duration>[];
 
   /// When set, the next load waits for it (and throws what it throws).
   Completer<void>? holdLoad;
@@ -34,11 +36,16 @@ class _FakeHandler extends BaseAudioHandler {
   /// The queue moving on by itself, or from the notification.
   void moveTo(int index) {
     mediaItem.add(queue.value[index]);
-    playbackState.add(playbackState.value.copyWith(
-      queueIndex: index,
-      processingState: AudioProcessingState.ready,
-    ));
+    playbackState.add(
+      playbackState.value.copyWith(
+        queueIndex: index,
+        processingState: AudioProcessingState.ready,
+      ),
+    );
   }
+
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
 
   @override
   Future<void> play() async {
@@ -56,10 +63,12 @@ class _FakeHandler extends BaseAudioHandler {
   Future<void> stop() async {
     stops++;
     mediaItem.add(null);
-    playbackState.add(playbackState.value.copyWith(
-      playing: false,
-      processingState: AudioProcessingState.idle,
-    ));
+    playbackState.add(
+      playbackState.value.copyWith(
+        playing: false,
+        processingState: AudioProcessingState.idle,
+      ),
+    );
   }
 }
 
@@ -79,11 +88,17 @@ void main() {
   late _FakeHandler handler;
   late _Gate gate;
   late AudioPlayerServiceImpl service;
+  late MemoryLastPlayedStore lastPlayed;
 
   setUp(() {
     handler = _FakeHandler();
     gate = _Gate();
-    service = AudioPlayerServiceImpl(handler: handler, gate: gate);
+    lastPlayed = MemoryLastPlayedStore();
+    service = AudioPlayerServiceImpl(
+      handler: handler,
+      gate: gate,
+      lastPlayed: lastPlayed,
+    );
   });
 
   tearDown(() => service.dispose());
@@ -108,8 +123,7 @@ void main() {
     expect(handler.plays, 1);
   });
 
-  test('the media item carries what the notification shows and plays',
-      () {
+  test('the media item carries what the notification shows and plays', () {
     const track = AudioTrack(
       tag: 'downloads#1/2',
       title: 'سورة البقرة',
@@ -122,7 +136,11 @@ void main() {
     expect(item.id, 'downloads#1/2');
     expect(item.title, 'سورة البقرة');
     expect(item.artist, 'Reciter');
-    expect(item.extras, {'uri': '/data/2.mp3', 'isFile': true, 'isLive': false});
+    expect(item.extras, {
+      'uri': '/data/2.mp3',
+      'isFile': true,
+      'isLive': false,
+    });
   });
 
   group('the adhan wins', () {
@@ -209,8 +227,7 @@ void main() {
     expect(handler.plays, 0);
   });
 
-  test('the old queue reporting in while a new one loads is ignored',
-      () async {
+  test('the old queue reporting in while a new one loads is ignored', () async {
     await service.playQueue([_track('radio#a', live: true)]);
     final hold = Completer<void>();
     handler.holdLoad = hold;
@@ -218,9 +235,9 @@ void main() {
     final pending = service.playQueue(_suras, index: 1);
     await Future<void>.delayed(Duration.zero);
     // The old station pauses as the new source replaces it.
-    handler.playbackState.add(handler.playbackState.value.copyWith(
-      playing: false,
-    ));
+    handler.playbackState.add(
+      handler.playbackState.value.copyWith(playing: false),
+    );
     expect(service.status.tag, 'r#2');
 
     hold.complete();
@@ -247,11 +264,13 @@ void main() {
     handler.mediaItem.add(
       handler.mediaItem.value!.copyWith(duration: const Duration(minutes: 3)),
     );
-    handler.playbackState.add(handler.playbackState.value.copyWith(
-      playing: false,
-      updatePosition: const Duration(seconds: 42),
-      bufferedPosition: const Duration(seconds: 90),
-    ));
+    handler.playbackState.add(
+      handler.playbackState.value.copyWith(
+        playing: false,
+        updatePosition: const Duration(seconds: 42),
+        bufferedPosition: const Duration(seconds: 90),
+      ),
+    );
 
     expect(
       service.progress,
@@ -261,5 +280,116 @@ void main() {
         duration: Duration(minutes: 3),
       ),
     );
+  });
+
+  group('Play with nothing loaded brings back what played last', () {
+    /// The handler as startBackgroundAudio wires it.
+    GatedAudioHandler wired() =>
+        GatedAudioHandler(handler, gate: gate)
+          ..onEmptyPlay = service.resumeLast;
+
+    /// Paused [at] into the track that is loaded.
+    Future<void> pauseAt(Duration at) async {
+      handler.playbackState.add(
+        handler.playbackState.value.copyWith(
+          playing: false,
+          updatePosition: at,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    test(
+      'the system media card after the app stopped: same sura, same place',
+      () async {
+        await service.playQueue(_suras, index: 1);
+        await pauseAt(const Duration(seconds: 42));
+        await handler.stop(); // the notification's Stop
+        await Future<void>.delayed(Duration.zero);
+        expect(service.status.isEmpty, isTrue);
+
+        await wired().play();
+
+        expect(service.status.tag, 'r#2');
+        expect(service.status.queue, _suras);
+        expect(service.status.isPlaying, isTrue);
+        expect(handler.seeks, [const Duration(seconds: 42)]);
+        expect(handler.plays, 2);
+      },
+    );
+
+    test('a headset after Stop in the app does the same', () async {
+      await service.playQueue(_suras, index: 2);
+      await service.stop();
+
+      await wired().click();
+
+      expect(service.status.tag, 'r#3');
+      expect(service.status.isPlaying, isTrue);
+    });
+
+    test('the track the queue moved on to is the one kept', () async {
+      await service.playQueue(_suras);
+      handler.moveTo(1);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(lastPlayed.read()!.index, 1);
+    });
+
+    test('a queue played to its end starts its last track over', () async {
+      await service.playQueue(_suras, index: 2);
+      handler.playbackState.add(
+        handler.playbackState.value.copyWith(
+          updatePosition: const Duration(minutes: 5),
+          processingState: AudioProcessingState.completed,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await handler.stop();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(lastPlayed.read(), LastPlayed(tracks: _suras, index: 2));
+    });
+
+    test('a station comes back live, not at a position', () async {
+      final radio = [_track('radio#a', live: true)];
+      await service.playQueue(radio);
+      await pauseAt(const Duration(minutes: 3));
+      await service.stop();
+
+      await wired().play();
+
+      expect(service.status.tag, 'radio#a');
+      expect(handler.seeks, isEmpty);
+    });
+
+    test('the adhan stops it like any other start', () async {
+      await service.playQueue(_suras);
+      await service.stop();
+      gate.adhanPlaying = true;
+
+      await wired().play();
+
+      expect(handler.loads, 1);
+      expect(service.status.isEmpty, isTrue);
+    });
+
+    test('nothing kept: Play goes to the player as before', () async {
+      expect(await service.resumeLast(), isFalse);
+
+      await wired().play();
+      expect(handler.loads, 0);
+      expect(handler.plays, 1);
+    });
+
+    test('something loaded: Play just plays', () async {
+      await service.playQueue(_suras);
+      await service.pause();
+
+      await wired().play();
+
+      expect(handler.loads, 1);
+      expect(handler.plays, 2);
+    });
   });
 }
