@@ -24,19 +24,65 @@ al-Muslim) by Dr. Sa'id bin Ali bin Wahf al-Qahtani. The app's
 | `3969.data.zip` | https://s2.ketabonline.com/books/3969/3969.data.zip | `ef602b5ef4d74b2f442c29dd1d6b9cf6e007702a21cc000df527759e60d3dcfc` |
 | `3969.ris` | https://s2.ketabonline.com/books/3969/3969.ris | `783263be32f619eaae508abd3e13f85b204384e3ff4d43900413156b57d18bee` |
 
+`3969.pdf.zip`, the scanned print, is under "Licence" below.
+
 `3969.data.zip` holds `3969.data.json`: the book's 151 pages as HTML, with
 each footnote linked to its place (`#foot-N`). The chapter is pages with id
 53-67. `3969.ris` is the site's citation record. `.gitattributes` keeps both
 byte for byte.
 
-## Licence
+## Licence: the book's own statement
 
-* ketabonline lists the book as free (`is_free: 1`) and offers this file for
-  download. Neither it nor al-Maktaba al-Shamela gives a licence for the text.
-  `https://ketabonline.com/ar/terms` returns 404.
-* The digital text has no copyright page. Printed copies are commonly
-  distributed free. Whether the author's terms let a free app include the
-  chapter is **for the owner to confirm**; see the 1.2.0 report.
+The digital text (`3969.data.zip`) starts at printed page 3, the
+introduction; it has no title or copyright page. The only related sentence
+in it is the author's du'a at the end of the introduction (page id 4,
+printed page 5): "وَأَنْ يَنْفَعَ بِهِ مَنْ قَرَأَهُ، أَوْ طَبَعَهُ، أَوْ كَانَ
+سَبَباً فِي نَشْرِهِ". It is a prayer, not a permission.
+
+The same book entry on ketabonline also offers the print as a scanned PDF
+(160 pages, image only), and its printed page 2 carries the rights
+statement:
+
+| File | URL | sha256 |
+|---|---|---|
+| `3969.pdf.zip` | https://s2.ketabonline.com/books/3969/3969.pdf.zip (Last-Modified 2022-08-22) | `64724e7a644543b2c9e6482bf7ca89966acd76d27706698d2433fa2a6a929b77` |
+
+It holds `3969.pdf.json`, whose `pdf_file` is the PDF in base64 (sha256 of
+the PDF: `a019c7622dde53f6c0da940d76b4f956967a839e2cd97a5a8e0be6076435ed0c`).
+`rights-page-2.png` is its page 2 as Chrome's PDF viewer draws it (the scan
+is JBIG2; nothing else here can decode it). The page reads, in its boxes:
+
+* Cataloguing: "حصن المسلم من أذكار الكتاب والسنة / سعيد بن علي بن وهف
+  القحطاني - ط ٣٤.- الرياض، ١٤٢٧هـ."; "رقم الإيداع: ١٤٢٧/٣٧٦٢"; "ردمك:
+  ٤ - ٠٧٢ - ٥٦ - ٩٩٦٠".
+* "الطبعة الرابعة والثلاثون، رجب ١٤٢٧هـ".
+* The rights box, word for word (read off the scan, as it has no text
+  layer; the last two words are printed white on a black label):
+
+  > حقوق الطبع محفوظة
+  >
+  > إلا لمن أراد طبعه، وتوزيعه مجاناً، بدون حذف، أو إضافة أو تغيير، فله
+  > ذلك وجزاه الله خيراً.. بشرط أن يكتب على الغلاف الخارجي «وقف لله تعالى»
+
+  The quotation marks around the last two words are ours, marking the label.
+
+What it says, and what it leaves open (for the owner to decide):
+
+* It permits printing and distributing the book **free of charge**,
+  **without deletion, addition or change**, on condition that the **outer
+  cover says "وقف لله تعالى"**. All other rights are reserved.
+* It speaks of print. It says nothing about an app or other digital use.
+* The app takes one chapter (27) of the book, not the whole; it shows the
+  chapter's texts unchanged and in the book's order, splits them into a
+  morning and an evening list by the book's own instructions, and draws the
+  Quran passages from the app's own verified Quran text.
+* The app is free. Whether that is enough, whether a chapter counts as
+  "deletion", and how "وقف لله تعالى" would appear in an app (for example on
+  the azkar screen next to the book's title) are the owner's call; asking
+  the author's office is the sure way.
+* ketabonline lists the book as free (`is_free: 1`) and offers both files
+  for download. It gives no licence of its own; `https://ketabonline.com/ar/terms`
+  returns 404.
 
 ## Why this edition
 
