@@ -4,10 +4,13 @@ import '../../../../core/constants/sura_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/ayah_ref.dart';
 import '../../domain/entities/mushaf_page.dart';
+import 'mushaf_page_layout.dart';
 
 /// One Mushaf page laid out as print lays it out: 15 line slots, each line
 /// breaking where the Mushaf breaks it and justified across the full width.
-/// Nothing is reflowed; a narrower screen scales the page down.
+/// Nothing is reflowed. The words are drawn at the size the page's own widest
+/// line needs to fill the width ([MushafPageLayout]), so the gaps between
+/// them stay close to print's.
 class MushafPageWidget extends StatelessWidget {
   final MushafPage page;
 
@@ -24,42 +27,41 @@ class MushafPageWidget extends StatelessWidget {
   });
 
   /// The Mushaf's page height, in lines.
-  static const int linesPerPage = 15;
+  static const int linesPerPage = MushafPageLayout.linesPerPage;
 
-  /// Page width in em of the Hafs font: the widest of the 8,820 ayah lines
-  /// (page 552, line 10) with [minGapInEm] between its words. So every line
-  /// is shown at the same size, none shrunk to fit (tested).
+  /// The widest of the 8,820 ayah lines (page 552, line 10) with
+  /// [minGapInEm] between its words, in em of the Hafs font: no page is
+  /// wider than this (tested).
   static const double widthInEm = 21.5;
 
   /// The least room left between two words of a justified line.
-  static const double minGapInEm = 0.15;
+  static const double minGapInEm = MushafPageLayout.minGapInEm;
 
   static const String fontFamily = 'UthmanicHafs';
 
   /// Height of a line of words, in em: room for the marks above and below.
-  static const double lineHeightInEm = 1.6;
+  static const double lineHeightInEm = MushafPageLayout.lineHeightInEm;
 
   @override
   Widget build(BuildContext context) {
+    final widthInEm = MushafPageMetrics.widthInEm(page, fontFamily: fontFamily);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final fontSize = width / widthInEm;
-        // Each of the 15 lines gets the same slot, as on paper; pages 1 and 2
-        // have fewer lines and sit in the middle.
-        final lineHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight / linesPerPage
-            : fontSize * 2.2;
+        final layout = MushafPageLayout.fit(
+          widthInEm: widthInEm,
+          size: constraints.biggest,
+        );
         final short = page.lines.length < linesPerPage;
+        // Pages 1 and 2 have fewer lines and sit in the middle.
         return Column(
           mainAxisAlignment:
               short ? MainAxisAlignment.center : MainAxisAlignment.start,
           children: [
             for (final line in page.lines)
               SizedBox(
-                width: width,
-                height: lineHeight,
-                child: _line(line, fontSize),
+                width: layout.textWidth,
+                height: layout.lineHeight,
+                child: _line(line, layout.fontSize),
               ),
           ],
         );
@@ -136,6 +138,9 @@ class MushafPageWidget extends StatelessWidget {
       text,
       textDirection: TextDirection.rtl,
       softWrap: false,
+      // Sized to fill the line (pinch to zoom); the measured widths are
+      // these words' at exactly this size.
+      textScaler: TextScaler.noScaling,
       style: TextStyle(
         fontFamily: fontFamily,
         fontSize: fontSize,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -10,6 +12,7 @@ import '../../../../core/widgets/loading_view.dart';
 import '../../domain/entities/mushaf_page.dart';
 import '../bloc/mushaf/mushaf_reader_bloc.dart';
 import '../widgets/mushaf_go_to_sheet.dart';
+import '../widgets/mushaf_page_layout.dart';
 import '../widgets/mushaf_page_widget.dart';
 import 'quran_text_about_view.dart';
 
@@ -66,6 +69,7 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _measureAhead?.cancel();
     _controller?.dispose();
     _zoom.dispose();
     super.dispose();
@@ -102,8 +106,33 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     if (target != null) bloc.add(MushafGoToEvent(target));
   }
 
+  /// Measures the pages loaded around the one on screen once the reader has
+  /// been still for a moment, so turning to one does not pay for it in the
+  /// frame that shows it (see [MushafPageMetrics]).
+  Timer? _measureAhead;
+
+  void _measureLater(MushafReaderState state) {
+    _measureAhead?.cancel();
+    _measureAhead = Timer(const Duration(milliseconds: 300), () {
+      for (final page in state.pages.values) {
+        MushafPageMetrics.widthInEm(
+          page,
+          fontFamily: MushafPageWidget.fontFamily,
+        );
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    return BlocListener<MushafReaderBloc, MushafReaderState>(
+      listenWhen: (a, b) => a.pages != b.pages,
+      listener: (context, state) => _measureLater(state),
+      child: _consumer(),
+    );
+  }
+
+  Widget _consumer() {
     return BlocConsumer<MushafReaderBloc, MushafReaderState>(
       listenWhen: (a, b) => a.jumpCount != b.jumpCount,
       listener: (context, state) => _jumpTo(state.page),

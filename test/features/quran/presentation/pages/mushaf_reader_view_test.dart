@@ -18,6 +18,8 @@ import 'package:islami/features/quran/domain/usecases/get_sura_info.dart';
 import 'package:islami/features/quran/domain/usecases/save_reading_progress.dart';
 import 'package:islami/features/quran/presentation/bloc/mushaf/mushaf_reader_bloc.dart';
 import 'package:islami/features/quran/presentation/pages/mushaf_reader_view.dart';
+import 'package:islami/features/quran/presentation/widgets/mushaf_page_layout.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 class _NoProgress implements QuranRepository {
   @override
@@ -103,6 +105,25 @@ void main() {
     await settle(tester);
 
     expect(pageNumber(2), findsOneWidget);
+  });
+
+  testWidgets('the pages around the one on screen are measured ahead', (
+    tester,
+  ) async {
+    await open(tester, 1);
+    await tester.flingFrom(centre(tester), const Offset(300, 0), 3000);
+    await settle(tester);
+    final bloc = tester.element(find.byType(PageView)).read<MushafReaderBloc>();
+    // Page 3 is loaded (on another isolate) but never shown.
+    for (var i = 0; i < 100 && bloc.state.pages[3] == null; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+    final neighbour = bloc.state.pages[3]!;
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(MushafPageMetrics.isMeasured(neighbour), isTrue);
   });
 
   testWidgets('a sideways pinch zooms in and does not turn the page', (
