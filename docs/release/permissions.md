@@ -12,7 +12,7 @@ here.
 | `POST_NOTIFICATIONS` | The adhan plays through a foreground service, which must post a notification; the same permission covers the "time to pray" reminder. Asked for when the user turns the adhan on. |
 | `SCHEDULE_EXACT_ALARM` | The adhan has to sound at the prayer minute, not whenever the system batches work. See exact-alarms.md. |
 | `RECEIVE_BOOT_COMPLETED` | Alarms are cleared by a reboot; this lets the app re-arm the saved schedule. |
-| `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Playing the full adhan when the app is closed. See foreground-service.md. |
+| `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Playing the full adhan when the app is closed, and (since 1.2.0) the Quran or radio in the background with a media notification. Both services are type `mediaPlayback`. See foreground-service.md. |
 | `VIBRATE` | The reminder notification's channel vibrates. |
 | `WAKE_LOCK` | Lets the device finish starting adhan playback after an alarm wakes it while dozing. Declared by the notification/audio plugins as well as here. |
 

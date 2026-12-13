@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
@@ -24,11 +25,26 @@ import androidx.core.app.NotificationCompat
  * The audio is played by MediaPlayer (full length + a working Stop action), so
  * the notification channels are intentionally SILENT — a channel sound would
  * play a second, uncontrollable adhan on top of the MediaPlayer one.
+ *
+ * The adhan always wins over the app's own player: it takes the audio focus
+ * for as long as it plays (transient, so the Quran or radio pauses and then
+ * resumes when the focus comes back), and [isPlaying] lets the app refuse to
+ * start anything meanwhile.
  */
 class AdhanService : Service() {
     private var player: MediaPlayer? = null
+    private var focusRequest: AudioFocusRequest? = null
+
+    // Pre-O focus is keyed by its listener. The adhan keeps playing whatever
+    // happens to the focus: nothing else should take it from a prayer call.
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { }
 
     companion object {
+        /** True from the moment the adhan starts until it stops. */
+        @Volatile
+        var isPlaying = false
+            private set
+
         const val ACTION_STOP = "com.thecofounderstudio.islami.ACTION_STOP_ADHAN"
         private const val CHANNEL_REGULAR = "adhan_regular_v2"
         private const val CHANNEL_FAJR = "adhan_fajr_v2"
@@ -97,6 +113,8 @@ class AdhanService : Service() {
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
+        isPlaying = true
+        requestFocus(attrs)
         player = MediaPlayer.create(
             this,
             resId,
@@ -113,12 +131,48 @@ class AdhanService : Service() {
         if (player == null) stopEverything()
     }
 
+    /**
+     * Transient focus: the app's player (and any other) pauses now and is
+     * told it may resume once [abandonFocus] runs.
+     */
+    private fun requestFocus(attrs: AudioAttributes) {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build()
+            focusRequest = request
+            am.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                focusListener,
+                AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            )
+        }
+    }
+
+    private fun abandonFocus() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            focusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(focusListener)
+        }
+    }
+
     private fun stopEverything() {
         player?.let {
             if (it.isPlaying) it.stop()
             it.release()
         }
         player = null
+        isPlaying = false
+        abandonFocus()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -149,6 +203,8 @@ class AdhanService : Service() {
     override fun onDestroy() {
         player?.release()
         player = null
+        isPlaying = false
+        abandonFocus()
         super.onDestroy()
     }
 }

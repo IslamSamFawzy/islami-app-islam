@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/constants/sura_names.dart';
 import '../../../../core/presentation/playback_controller.dart';
 import '../../../../core/presentation/ui_notice.dart';
 import '../../../../core/services/audio_player_service.dart';
@@ -19,7 +20,8 @@ part 'downloads_playback_state.dart';
 /// reciter and builds stream URLs — here every entry is a local file from any
 /// reciter, so it just plays a [DownloadEntry] by its path. Because
 /// [AudioPlayerService] is a single app-wide player, starting playback here
-/// stops whatever was playing elsewhere (and vice-versa).
+/// stops whatever was playing elsewhere (and vice-versa). A tap queues that
+/// reciter's saved suras, so playback carries on through them offline.
 class DownloadsPlaybackCubit extends Cubit<DownloadsPlaybackState> {
   final AudioPlayerService audioPlayerService;
   final FindDownloadedFile findDownloadedFile;
@@ -56,7 +58,7 @@ class DownloadsPlaybackCubit extends Cubit<DownloadsPlaybackState> {
     final id = entry.key.toString();
 
     // Tapping the current entry toggles pause/resume.
-    if (_playback.isCurrent(id)) return _playback.togglePause();
+    if (_playback.isCurrent(id)) return _tell(await _playback.togglePause());
 
     // The file may have been deleted outside the app since the index was built.
     final downloaded = await findDownloadedFile(entry.key);
@@ -73,7 +75,50 @@ class DownloadsPlaybackCubit extends Cubit<DownloadsPlaybackState> {
       return;
     }
 
-    await _playback.toggleFile(id: id, path: path);
+    final queue = await _queueAround(entry, path);
+    _tell(await _playback.toggle(
+      queue,
+      index: queue.indexWhere((item) => item.id == id),
+    ));
+  }
+
+  /// The reciter's downloaded suras in sura order — all on the device, so the
+  /// queue plays through with no connection. A file that has gone missing is
+  /// left out (the next load of the index drops it).
+  Future<List<PlaybackItem>> _queueAround(
+    DownloadEntry tapped,
+    String tappedPath,
+  ) async {
+    final entries = downloadsBloc.state.entriesForReciter(tapped.reciterId)
+      ..sort((a, b) => _suraNumber(a).compareTo(_suraNumber(b)));
+    if (!entries.any((e) => e.key == tapped.key)) entries.add(tapped);
+
+    final queue = <PlaybackItem>[];
+    for (final entry in entries) {
+      final path = entry.key == tapped.key
+          ? tappedPath
+          : (await findDownloadedFile(entry.key)).getOrElse(() => null);
+      if (path == null) continue;
+      final sura = _suraNumber(entry);
+      queue.add(PlaybackItem(
+        id: entry.key.toString(),
+        title: sura > 0 ? SuraNames.audioTitle(sura) : 'سورة ${entry.suraId}',
+        subtitle: entry.reciterName,
+        uri: path,
+        isFile: true,
+      ));
+    }
+    return queue;
+  }
+
+  static int _suraNumber(DownloadEntry entry) =>
+      int.tryParse(entry.suraId) ?? 0;
+
+  void _tell(PlayOutcome outcome) {
+    final message = outcome.message;
+    if (message != null && !isClosed) {
+      emit(state.copyWith(notice: state.notice.next(message)));
+    }
   }
 
   /// Stops playback if [entry] is the one playing — call before deleting it so
@@ -93,9 +138,7 @@ class DownloadsPlaybackCubit extends Cubit<DownloadsPlaybackState> {
   @override
   Future<void> close() {
     _sub?.cancel();
-    // Only stops if this screen actually owns the current audio, so merely
-    // opening and leaving Downloads doesn't cut off playback started elsewhere.
-    _playback.close();
+    // Leaving Downloads leaves the audio playing in the background.
     return super.close();
   }
 }

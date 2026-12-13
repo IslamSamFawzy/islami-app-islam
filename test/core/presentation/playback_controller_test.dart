@@ -1,74 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:islami/core/presentation/playback_controller.dart';
 import 'package:islami/core/services/audio_player_service.dart';
 
-/// Behaves like the real service: one tag at a time, and starting something
-/// new takes the player over from whoever had it.
-class _FakeAudio implements AudioPlayerService {
-  final _controller = StreamController<AudioStatus>.broadcast(sync: true);
-  final List<String> played = [];
-  AudioStatus _status = const AudioStatus();
-  int pauses = 0;
-  int resumes = 0;
-  int stops = 0;
+import '../../helpers/fake_audio_player_service.dart';
 
-  @override
-  Stream<AudioStatus> get statusStream => _controller.stream;
-  @override
-  AudioStatus get status => _status;
-  @override
-  bool get isPlaying => _status.isPlaying;
-
-  @override
-  Future<void> playUrl(String url, {required String tag}) async {
-    played.add(url);
-    _emit(AudioStatus(tag: tag, isPlaying: true));
-  }
-
-  @override
-  Future<void> playFile(String path, {required String tag}) async {
-    played.add(path);
-    _emit(AudioStatus(tag: tag, isPlaying: true));
-  }
-
-  @override
-  Future<void> pause() async {
-    pauses++;
-    _emit(AudioStatus(tag: _status.tag));
-  }
-
-  @override
-  Future<void> resume() async {
-    resumes++;
-    _emit(AudioStatus(tag: _status.tag, isPlaying: true));
-  }
-
-  @override
-  Future<void> togglePause() => isPlaying ? pause() : resume();
-
-  @override
-  Future<void> stop() async {
-    stops++;
-    _emit(const AudioStatus());
-  }
-
-  @override
-  Future<void> dispose() async => _controller.close();
-
-  void _emit(AudioStatus status) {
-    _status = status;
-    _controller.add(status);
-  }
-}
+PlaybackItem _item(String id, String uri, {bool isFile = false}) =>
+    PlaybackItem(id: id, title: 'Title $id', uri: uri, isFile: isFile);
 
 void main() {
-  late _FakeAudio audio;
+  late FakeAudioPlayerService audio;
   late PlaybackController controller;
 
   setUp(() {
-    audio = _FakeAudio();
+    audio = FakeAudioPlayerService();
     controller = PlaybackController(
       audioPlayerService: audio,
       owner: 'radio',
@@ -76,7 +20,7 @@ void main() {
   });
 
   test('starting an item makes it this screen\'s current one', () async {
-    await controller.toggleUrl(id: 'radio_1', url: 'stream');
+    await controller.toggle([_item('radio_1', 'stream')]);
 
     expect(audio.played, ['stream']);
     expect(controller.isCurrent('radio_1'), isTrue);
@@ -85,29 +29,63 @@ void main() {
   });
 
   test('tapping the current item pauses it, then resumes it', () async {
-    await controller.toggleUrl(id: 'radio_1', url: 'stream');
+    await controller.toggle([_item('radio_1', 'stream')]);
 
-    await controller.toggleUrl(id: 'radio_1', url: 'stream');
+    await controller.toggle([_item('radio_1', 'stream')]);
     expect(audio.pauses, 1);
     expect(audio.played, ['stream'], reason: 'must not restart the stream');
 
-    await controller.toggleUrl(id: 'radio_1', url: 'stream');
+    await controller.toggle([_item('radio_1', 'stream')]);
     expect(audio.resumes, 1);
   });
 
   test('tapping a different item starts that one instead', () async {
-    await controller.toggleUrl(id: 'radio_1', url: 'one');
-    await controller.toggleUrl(id: 'radio_2', url: 'two');
+    await controller.toggle([_item('radio_1', 'one')]);
+    await controller.toggle([_item('radio_2', 'two')]);
 
     expect(audio.played, ['one', 'two']);
     expect(controller.status.currentId, 'radio_2');
+  });
+
+  test('a queue is handed over whole, tagged, starting at the tap', () async {
+    final outcome = await controller.toggle(
+      [_item('1', 'a'), _item('2', 'b', isFile: true), _item('3', 'c')],
+      index: 1,
+    );
+
+    expect(outcome, PlayOutcome.started);
+    final queue = audio.queues.single;
+    expect(queue.map((t) => t.tag), ['radio#1', 'radio#2', 'radio#3']);
+    expect(queue[1].isFile, isTrue);
+    expect(queue[1].title, 'Title 2');
+    expect(audio.startIndexes.single, 1);
+    expect(controller.status.currentId, '2');
+  });
+
+  test('the current item follows the queue as it moves on', () async {
+    await controller.toggle([_item('1', 'a'), _item('2', 'b')]);
+    audio.skipTo(1);
+
+    expect(controller.status.currentId, '2');
+    expect(controller.isCurrent('1'), isFalse);
+  });
+
+  test('a refusal is passed back, and nothing starts', () async {
+    audio.outcome = PlayOutcome.blocked;
+
+    final outcome = await controller.toggle([_item('1', 'a')]);
+
+    expect(outcome, PlayOutcome.blocked);
+    expect(outcome.message, contains('adhan'));
+    expect(audio.queues, isEmpty);
+    expect(controller.status.currentId, isEmpty);
   });
 
   test('the status stream follows the player', () async {
     final seen = <PlaybackStatus>[];
     controller.statusStream.listen(seen.add);
 
-    await controller.toggleUrl(id: '1', url: 'stream');
+    await controller.toggle([_item('1', 'stream')]);
     await controller.togglePause();
 
     expect(seen.map((s) => s.currentId), ['1', '1']);
@@ -115,7 +93,7 @@ void main() {
   });
 
   test('stopWhere only stops a matching item', () async {
-    await controller.toggleFile(id: '1/2', path: 'file');
+    await controller.toggle([_item('1/2', 'file', isFile: true)]);
 
     expect(await controller.stopWhere((id) => id == '9/9'), isFalse);
     expect(audio.stops, 0);
@@ -125,13 +103,10 @@ void main() {
     expect(controller.status.currentId, isEmpty);
   });
 
-  test('close stops the audio only when this screen still owns it', () async {
-    await controller.close();
-    expect(audio.stops, 0);
-
-    await controller.toggleUrl(id: 'radio_1', url: 'stream');
-    await controller.close();
-    expect(audio.stops, 1);
+  test('only a started outcome has no message', () {
+    expect(PlayOutcome.started.message, isNull);
+    expect(PlayOutcome.blocked.message, isNotEmpty);
+    expect(PlayOutcome.failed.message, isNotEmpty);
   });
 
   group('two screens sharing the one player', twoScreensGroup);
@@ -139,12 +114,12 @@ void main() {
 
 // The bug this design exists to prevent: one player, two screens.
 void twoScreensGroup() {
-  late _FakeAudio audio;
+  late FakeAudioPlayerService audio;
   late PlaybackController radio;
   late PlaybackController reciter;
 
   setUp(() {
-    audio = _FakeAudio();
+    audio = FakeAudioPlayerService();
     radio = PlaybackController(audioPlayerService: audio, owner: 'radio');
     reciter = PlaybackController(
       audioPlayerService: audio,
@@ -153,11 +128,11 @@ void twoScreensGroup() {
   });
 
   test('a screen stops claiming the player once another takes it', () async {
-    await radio.toggleUrl(id: 'radio_1', url: 'stream');
+    await radio.toggle([_item('radio_1', 'stream')]);
     expect(radio.status.isPlaying, isTrue);
 
     // Open a reciter and play a sura: same player, new owner.
-    await reciter.toggleFile(id: '2', path: '/audio/1/2.mp3');
+    await reciter.toggle([_item('2', '/audio/1/2.mp3', isFile: true)]);
 
     expect(reciter.status.currentId, '2');
     expect(reciter.status.isPlaying, isTrue);
@@ -167,25 +142,24 @@ void twoScreensGroup() {
     expect(radio.isCurrent('radio_1'), isFalse);
   });
 
-  test('closing a screen never stops audio another one started', () async {
-    await radio.toggleUrl(id: 'radio_1', url: 'stream');
-    await reciter.toggleFile(id: '2', path: '/audio/1/2.mp3');
+  test('two reciters both have a sura 2; only one of them is playing',
+      () async {
+    final other = PlaybackController(
+      audioPlayerService: audio,
+      owner: 'reciter_7',
+    );
+    await reciter.toggle([_item('2', 'a')]);
 
-    // Radio's bloc is closed while the sura plays.
-    await radio.close();
-    expect(audio.stops, 0);
-    expect(reciter.status.currentId, '2');
-
-    await reciter.close();
-    expect(audio.stops, 1);
+    expect(reciter.isCurrent('2'), isTrue);
+    expect(other.isCurrent('2'), isFalse);
   });
 
   test('the loser of a handover reports it through its stream', () async {
     final seen = <PlaybackStatus>[];
     radio.statusStream.listen(seen.add);
 
-    await radio.toggleUrl(id: 'radio_1', url: 'stream');
-    await reciter.toggleFile(id: '2', path: '/audio/1/2.mp3');
+    await radio.toggle([_item('radio_1', 'stream')]);
+    await reciter.toggle([_item('2', '/audio/1/2.mp3', isFile: true)]);
 
     expect(seen.last.currentId, isEmpty);
     expect(seen.last.isPlaying, isFalse);

@@ -10,6 +10,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_background.dart';
 import '../../../../core/widgets/empty_message.dart';
 import '../../domain/entities/download_entry.dart';
+import '../../../player/presentation/widgets/mini_player.dart';
 import '../bloc/downloads_bloc.dart';
 import '../cubit/downloads_playback_cubit.dart';
 
@@ -33,30 +34,45 @@ class DownloadsView extends StatelessWidget {
         title: 'Downloads',
         child: NoticeListener<DownloadsPlaybackCubit, DownloadsPlaybackState>(
           noticeOf: (state) => state.notice,
-          child: BlocBuilder<DownloadsBloc, DownloadsState>(
-            builder: (context, state) {
-              if (state.entries.isEmpty) {
-                return const EmptyMessage(
-                  message: 'No downloads yet.\nDownload suras from a '
-                      'reciter to listen offline.',
-                  padding: EdgeInsets.all(24),
-                  color: AppColors.primaryColor,
-                );
-              }
-              final reciterIds = state.reciterIds;
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  _TotalSize(bytes: state.totalBytes),
-                  const SizedBox(height: 16),
-                  for (final reciterId in reciterIds)
-                    _ReciterGroup(state: state, reciterId: reciterId),
-                ],
-              );
-            },
+          child: Column(
+            children: [
+              const Expanded(child: _Library()),
+              const MiniPlayer(),
+            ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Library extends StatelessWidget {
+  const _Library();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<DownloadsBloc, DownloadsState>(
+      builder: (context, state) {
+        if (state.entries.isEmpty) {
+          return const EmptyMessage(
+            message:
+                'No downloads yet.\nDownload suras from a '
+                'reciter to listen offline.',
+            padding: EdgeInsets.all(24),
+            color: AppColors.primaryColor,
+          );
+        }
+        final reciterIds = state.reciterIds;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            _TotalSize(bytes: state.totalBytes),
+            const SizedBox(height: 16),
+            for (final reciterId in reciterIds)
+              _ReciterGroup(state: state, reciterId: reciterId),
+          ],
+        );
+      },
     );
   }
 }

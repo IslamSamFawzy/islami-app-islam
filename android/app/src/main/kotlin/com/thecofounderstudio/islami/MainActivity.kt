@@ -4,11 +4,13 @@ import android.content.Intent
 import android.hardware.GeomagneticField
 import android.net.Uri
 import android.provider.Settings
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+// AudioServiceActivity: the background player (audio_service) keeps one
+// Flutter engine alive for the media notification; the activity attaches to it.
+class MainActivity : AudioServiceActivity() {
     // Exposes the magnetic declination so the Qibla compass can convert the
     // magnetometer's magnetic-north heading to true north. GeomagneticField is
     // Android's own WMM implementation — no extra dependency, no data table.
@@ -87,6 +89,9 @@ class MainActivity : FlutterActivity() {
                         AdhanScheduler.cancel(applicationContext)
                         result.success(null)
                     }
+                    // The app's player asks before it starts anything: the
+                    // Quran never plays over the adhan.
+                    "isAdhanPlaying" -> result.success(AdhanService.isPlaying)
                     "stopNow" -> {
                         startService(
                             Intent(this, AdhanService::class.java)

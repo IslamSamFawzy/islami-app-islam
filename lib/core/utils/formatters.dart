@@ -43,3 +43,15 @@ String formatCountdown(Duration d) {
   final m = (clamped.inMinutes % 60).toString().padLeft(2, '0');
   return '$h:$m';
 }
+
+/// A track position: `m:ss`, or `h:mm:ss` past an hour (Al-Baqarah runs past
+/// two hours with some reciters).
+String formatPlaybackTime(Duration d) {
+  final clamped = d.isNegative ? Duration.zero : d;
+  final hours = clamped.inHours;
+  final minutes = clamped.inMinutes.remainder(60);
+  final seconds = clamped.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return hours > 0
+      ? '$hours:${minutes.toString().padLeft(2, '0')}:$seconds'
+      : '$minutes:$seconds';
+}

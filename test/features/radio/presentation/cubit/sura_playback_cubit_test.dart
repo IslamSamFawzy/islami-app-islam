@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,67 +12,19 @@ import 'package:islami/features/downloads/domain/usecases/find_downloaded_file.d
 import 'package:islami/features/radio/domain/entities/reciter.dart';
 import 'package:islami/features/radio/presentation/cubit/sura_playback_cubit.dart';
 
-class _FakeAudio implements AudioPlayerService {
-  final _controller = StreamController<AudioStatus>.broadcast(sync: true);
-  AudioStatus _status = const AudioStatus();
-  String? playedFile;
-  String? playedUrl;
-  int stops = 0;
-
-  @override
-  Stream<AudioStatus> get statusStream => _controller.stream;
-
-  @override
-  AudioStatus get status => _status;
-
-  @override
-  bool get isPlaying => _status.isPlaying;
-
-  @override
-  Future<void> playFile(String path, {required String tag}) async {
-    playedFile = path;
-    _emit(AudioStatus(tag: tag, isPlaying: true));
-  }
-
-  @override
-  Future<void> playUrl(String url, {required String tag}) async {
-    playedUrl = url;
-    _emit(AudioStatus(tag: tag, isPlaying: true));
-  }
-
-  @override
-  Future<void> pause() async => _emit(AudioStatus(tag: _status.tag));
-
-  @override
-  Future<void> resume() async =>
-      _emit(AudioStatus(tag: _status.tag, isPlaying: true));
-
-  @override
-  Future<void> togglePause() => isPlaying ? pause() : resume();
-
-  @override
-  Future<void> stop() async {
-    stops++;
-    _emit(const AudioStatus());
-  }
-
-  @override
-  Future<void> dispose() async => _controller.close();
-
-  void _emit(AudioStatus status) {
-    _status = status;
-    _controller.add(status);
-  }
-}
+import '../../../../helpers/fake_audio_player_service.dart';
 
 class _FakeLocal implements DownloadsLocalDataSource {
-  DownloadEntryModel? entry;
+  final Map<DownloadKey, DownloadEntryModel> entries = {};
+
+  set entry(DownloadEntryModel e) =>
+      entries[DownloadKey(reciterId: e.reciterId, suraId: e.suraId)] = e;
 
   @override
-  DownloadEntryModel? get(DownloadKey key) => entry;
+  DownloadEntryModel? get(DownloadKey key) => entries[key];
 
   @override
-  List<DownloadEntryModel> getAll() => entry == null ? [] : [entry!];
+  List<DownloadEntryModel> getAll() => entries.values.toList();
 
   @override
   Future<void> put(DownloadEntryModel e) async {}
@@ -129,83 +80,148 @@ void main() {
     id: 1,
     name: 'Reciter',
     moshafServer: 'https://server/',
-    surahList: [2, 3],
+    surahList: [1, 2, 3],
   );
 
-  late _FakeAudio audio;
+  late FakeAudioPlayerService audio;
   late _FakeLocal local;
   late _FakeDownloadService downloadService;
+  late Directory dir;
 
   SuraPlaybackCubit build(bool connected) => SuraPlaybackCubit(
-    reciter: reciter,
-    audioPlayerService: audio,
-    findDownloadedFile: FindDownloadedFile(
-      DownloadsRepositoryImpl(
-        localDataSource: local,
-        downloadService: downloadService,
-      ),
-    ),
-    connectivityService: _FakeConnectivity(connected),
-  );
+        reciter: reciter,
+        audioPlayerService: audio,
+        findDownloadedFile: FindDownloadedFile(
+          DownloadsRepositoryImpl(
+            localDataSource: local,
+            downloadService: downloadService,
+          ),
+        ),
+        connectivityService: _FakeConnectivity(connected),
+      );
 
-  setUp(() {
-    audio = _FakeAudio();
-    local = _FakeLocal();
-    downloadService = _FakeDownloadService();
-  });
-
-  test('plays the local file when the sura is downloaded', () async {
-    final dir = await Directory.systemTemp.createTemp('sura_test');
-    final file = File('${dir.path}/2.mp3');
+  /// Saves sura [sura] as a real file, so the repository finds it.
+  Future<String> download(int sura) async {
+    final file = File('${dir.path}/$sura.mp3');
     await file.writeAsString('audio');
     local.entry = DownloadEntryModel(
       reciterId: '1',
       reciterName: 'Reciter',
-      suraId: '2',
+      suraId: '$sura',
       path: file.path,
       bytes: 5,
       downloadedAt: DateTime(2026),
     );
+    return file.path;
+  }
+
+  setUp(() async {
+    audio = FakeAudioPlayerService();
+    local = _FakeLocal();
+    downloadService = _FakeDownloadService();
+    dir = await Directory.systemTemp.createTemp('sura_test');
+  });
+
+  tearDown(() => dir.delete(recursive: true));
+
+  test('plays the local file when the sura is downloaded', () async {
+    final path = await download(2);
 
     final cubit = build(false); // offline, but the file is local
     await cubit.toggle(2);
 
-    expect(audio.playedFile, file.path);
-    expect(audio.playedUrl, isNull);
+    expect(audio.played, [path]);
+    expect(audio.queues.single.single.isFile, isTrue);
     await cubit.close();
-    await dir.delete(recursive: true);
   });
 
-  test('streams when not downloaded but online', () async {
+  test('online: queues every sura, local files where there are some',
+      () async {
+    final path = await download(3);
+
     final cubit = build(true);
     await cubit.toggle(2);
 
-    expect(audio.playedUrl, 'https://server/002.mp3');
-    expect(audio.playedFile, isNull);
+    final queue = audio.queues.single;
+    expect(queue.map((t) => t.uri), [
+      'https://server/001.mp3',
+      'https://server/002.mp3',
+      path,
+    ]);
+    expect(queue.map((t) => t.isFile), [false, false, true]);
+    expect(audio.startIndexes.single, 1, reason: 'starts at the tapped sura');
+    expect(queue[1].title, 'سورة البقرة');
+    expect(queue[1].subtitle, 'Reciter');
+    expect(cubit.state.currentSuraId, '2');
     await cubit.close();
   });
 
-  test('closing stops the audio only when this screen started it', () async {
-    // The player is shared with Radio and Downloads, so leaving the sura list
-    // without having played anything must not cut those off.
-    final idle = build(true);
-    await idle.close();
-    expect(audio.stops, 0);
+  test('offline: the queue holds only what is downloaded', () async {
+    await download(1);
+    final three = await download(3);
 
-    final playing = build(true);
-    await playing.toggle(2);
-    await playing.close();
-    expect(audio.stops, 1);
+    final cubit = build(false);
+    await cubit.toggle(3);
+
+    expect(audio.queues.single.map((t) => t.tag), [
+      'reciter_1#1',
+      'reciter_1#3',
+    ]);
+    expect(audio.played, [three]);
+    await cubit.close();
+  });
+
+  test('the highlight follows the queue as it moves on', () async {
+    final cubit = build(true);
+    await cubit.toggle(1);
+    expect(cubit.state.currentSuraId, '1');
+
+    audio.skipTo(1); // sura 1 ended, or Next on the notification
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state.currentSuraId, '2');
+    expect(cubit.state.isPlaying, isTrue);
+    await cubit.close();
+  });
+
+  test('tapping the current sura pauses it rather than restarting', () async {
+    final cubit = build(true);
+    await cubit.toggle(2);
+    await cubit.toggle(2);
+
+    expect(audio.pauses, 1);
+    expect(audio.queues, hasLength(1));
+    await cubit.close();
+  });
+
+  test('closing the screen leaves the sura playing in the background',
+      () async {
+    final cubit = build(true);
+    await cubit.toggle(2);
+    await cubit.close();
+
+    expect(audio.stops, 0);
+    expect(audio.status.tag, 'reciter_1#2');
+    expect(audio.isPlaying, isTrue);
   });
 
   test('shows a notice when not downloaded and offline', () async {
     final cubit = build(false);
     await cubit.toggle(2);
 
-    expect(audio.playedFile, isNull);
-    expect(audio.playedUrl, isNull);
+    expect(audio.queues, isEmpty);
     expect(cubit.state.notice.message, isNotEmpty);
     expect(cubit.state.notice.id, 1);
+    await cubit.close();
+  });
+
+  test('says so when the adhan is playing, and starts nothing', () async {
+    audio.outcome = PlayOutcome.blocked;
+    final cubit = build(true);
+    await cubit.toggle(2);
+
+    expect(audio.queues, isEmpty);
+    expect(cubit.state.notice.message, contains('adhan'));
     await cubit.close();
   });
 }

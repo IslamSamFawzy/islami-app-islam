@@ -49,8 +49,9 @@ leave the service that wraps them.
   (one-shot messages) and `ConnectivityCubit`.
 - `routes/`, `theme/` — routing and the single dark theme (`AppColors`,
   `ThemeManager`).
-- `services/` — platform wrappers behind abstractions: audio player, compass,
-  connectivity, magnetic declination, downloads, location, notifications.
+- `services/` — platform wrappers behind abstractions: the background audio
+  player (and the `PlaybackGate` it asks), compass, connectivity, magnetic
+  declination, downloads, location, notifications.
 - `usecase/` — base `UseCase` contract, `NoParams`, `RefreshParams`.
 - `utils/` — `ArabicSearch` (diacritic/hamza-insensitive matching), display
   `formatters`, `QiblaCalculator`.
@@ -100,11 +101,30 @@ device will not keep.
 
 ## Audio
 
-There is one player (`AudioPlayerService`), so there is one owner: every play
-call carries a tag, and `PlaybackController` gives a screen its own view of it —
-which of *its* items is loaded, whether it is playing, and whether closing
-should stop anything. Radio, the reciter sura list and Downloads all share that
-one rule.
+There is one player (`AudioPlayerService`), so there is one owner: every track
+carries a tag, and `PlaybackController` gives a screen its own view of it —
+which of *its* items is loaded and whether it is playing. Radio, the reciter
+sura list and Downloads all share that one rule.
+
+The player runs in the background (`core/services/background_audio.dart`):
+just_audio plays, and audio_service puts it behind a media session — the
+media notification, the lock screen, headset and Bluetooth buttons — with
+`MainActivity` extending `AudioServiceActivity`. A tap plays a queue (a
+reciter's suras, streamed or from disk; a reciter's downloads; one live
+station), so playback moves on by itself and the notification can skip.
+Leaving a screen does not stop its audio; the mini-player (`player` feature,
+on every tab and on the reciter and Downloads screens), the full player and
+the notification do.
+
+Audio focus comes from audio_session, configured as speech: a call or another
+app's audio pauses the player, and it resumes when that ends.
+
+**The adhan always wins.** `AdhanService` takes transient audio focus for as
+long as the adhan plays, so the Quran pauses and resumes after it. In the
+other direction, every way of starting playback — a tap, the notification, a
+headset — asks a `PlaybackGate`; `AdhanPlaybackGate` (time feature) asks the
+native side over `islami/adhan` (`isAdhanPlaying`) and refuses while the adhan
+sounds. They never play at once.
 
 ## Features
 
@@ -118,8 +138,9 @@ one rule.
 | hadith  | `HadithBloc` | 50 hadiths in `assets/files/hadeeth` |
 | azkar   | `AzkarBloc` | morning/evening JSON assets |
 | tasbeh  | `TasbehCubit` (counter + dhikr) | — |
-| radio   | `RadioBloc` (stations, reciters, search, playback), `SuraPlaybackCubit` | mp3quran.net API, cached |
+| radio   | `RadioBloc` (stations, reciters, search, playback), `SuraPlaybackCubit` (a reciter's suras as a queue) | mp3quran.net API, cached |
 | downloads | `DownloadsBloc` (queue + index), `DownloadsPlaybackCubit` | files on disk (`DownloadService`) + an index in SharedPreferences |
+| player  | `NowPlayingCubit` (mini-player, full player), `PlayerProgressCubit` (seek bar) | the app-wide `AudioPlayerService` |
 | time    | `TimeBloc` (schedule, countdown, adhan alarms), `AdhanSettingsCubit` (which adhans) | Aladhan API, a month cached; alarms armed natively; adhan settings in SharedPreferences |
 | qibla   | `QiblaCubit` (location + compass) | last location cached for offline use |
 | prayer_guide | `PrayerGuideCubit` | `assets/files/prayer_guide/prayer_guide.json` — present but not yet wired into the app |

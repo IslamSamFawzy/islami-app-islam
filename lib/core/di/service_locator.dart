@@ -69,6 +69,7 @@ import '../../features/radio/presentation/bloc/radio_bloc.dart';
 // Time feature
 import '../../features/time/data/datasources/prayer_local_data_source.dart';
 import '../../features/time/data/repositories/adhan_settings_repository_impl.dart';
+import '../../features/time/data/services/adhan_playback_gate.dart';
 import '../../features/time/data/services/method_channel_adhan_scheduler.dart';
 import '../../features/time/data/services/plugin_notification_permission.dart';
 import '../../features/time/domain/repositories/adhan_settings_repository.dart';
@@ -93,6 +94,7 @@ import '../cache/json_store.dart';
 import '../presentation/connectivity_cubit.dart';
 import '../network/api_client.dart';
 import '../services/audio_player_service.dart';
+import '../services/background_audio.dart';
 import '../services/compass_service.dart';
 import '../services/connectivity_service.dart';
 import '../services/declination_service.dart';
@@ -129,7 +131,11 @@ Future<void> init() async {
   );
 
   // Core services
-  sl.registerLazySingleton<AudioPlayerService>(() => AudioPlayerServiceImpl());
+  // One background player (media notification, lock screen, headset). It
+  // yields to the adhan: nothing starts while the adhan sounds.
+  sl.registerLazySingleton<PlaybackGate>(() => AdhanPlaybackGate());
+  final audioPlayerService = await startBackgroundAudio(gate: sl());
+  sl.registerLazySingleton<AudioPlayerService>(() => audioPlayerService);
   sl.registerLazySingleton<LocationService>(() => GeolocatorLocationService());
   sl.registerLazySingleton<CompassService>(() => FlutterCompassService());
   sl.registerLazySingleton<DeclinationService>(

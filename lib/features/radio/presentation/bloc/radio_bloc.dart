@@ -156,7 +156,22 @@ class RadioBloc extends Bloc<RadioEvent, RadioState> {
     // Highlight the row now; the controller reports the same id straight back
     // through _PlaybackChangedEvent, which Equatable de-dupes.
     emit(state.copyWith(currentId: event.id));
-    await _playback.toggleUrl(id: event.id, url: event.url);
+    final outcome = await _playback.toggle([
+      PlaybackItem(
+        id: event.id,
+        title: event.title,
+        subtitle: 'Quran radio',
+        uri: event.url,
+        isLive: true,
+      ),
+    ]);
+    final message = outcome.message;
+    if (message != null && !isClosed) {
+      emit(state.copyWith(
+        currentId: _playback.status.currentId,
+        notice: state.notice.next(message),
+      ));
+    }
   }
 
   void _onPlaybackChanged(
@@ -173,9 +188,8 @@ class RadioBloc extends Bloc<RadioEvent, RadioState> {
   Future<void> close() {
     _playbackSub?.cancel();
     _connectivitySub?.cancel();
-    // Stops the audio only if this bloc started it, so closing the Radio tab
-    // never cuts off a sura playing from another screen.
-    _playback.close();
+    // The station keeps playing in the background; the mini-player and the
+    // notification stop it.
     return super.close();
   }
 }

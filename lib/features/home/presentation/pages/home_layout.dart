@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../hadith/presentation/pages/hadith_view.dart';
+import '../../../player/presentation/widgets/mini_player.dart';
 import '../../../prayer_guide/presentation/pages/prayer_guide_view.dart';
 import '../../../quran/presentation/pages/quran_view.dart';
 import '../../../radio/presentation/pages/radio_view.dart';
@@ -51,9 +52,16 @@ class _HomeLayoutBody extends StatelessWidget {
                 TickerMode(enabled: i == selectedIndex, child: _screens[i]),
             ],
           ),
-          bottomNavigationBar: HomeNavigationBar(
-            currentIndex: selectedIndex,
-            onTap: (index) => context.read<HomeCubit>().changeTab(index),
+          // Whatever is playing stays in reach on every tab.
+          bottomNavigationBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const MiniPlayer(),
+              HomeNavigationBar(
+                currentIndex: selectedIndex,
+                onTap: (index) => context.read<HomeCubit>().changeTab(index),
+              ),
+            ],
           ),
         );
       },

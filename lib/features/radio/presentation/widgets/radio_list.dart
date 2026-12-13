@@ -34,7 +34,7 @@ class RadioList extends StatelessWidget {
           name: station.name,
           isPlaying: state.currentId == id && state.isPlaying,
           onPlayPause: () => context.read<RadioBloc>().add(
-            PlayItemEvent(id: id, url: station.url),
+            PlayItemEvent(id: id, url: station.url, title: station.name),
           ),
         );
       },

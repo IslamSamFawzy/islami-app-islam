@@ -148,4 +148,10 @@ abstract class SuraNames {
     if (n < 1 || n > 114) return null;
     return _byNumber[n];
   }
+
+  /// What the player and its notification call sura [n]: "سورة البقرة".
+  static String audioTitle(int n) {
+    final info = byNumber(n);
+    return info == null ? 'سورة $n' : 'سورة ${info.nameAr}';
+  }
 }

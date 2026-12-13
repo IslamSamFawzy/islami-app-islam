@@ -38,15 +38,17 @@ class SearchRadioEvent extends RadioEvent {
   List<Object?> get props => [query];
 }
 
-/// Plays the item with [id] from [url] (or toggles it if already current).
+/// Plays the station with [id] from [url] (or toggles it if already
+/// current). [title] is what the media notification shows.
 class PlayItemEvent extends RadioEvent {
   final String id;
   final String url;
+  final String title;
 
-  const PlayItemEvent({required this.id, required this.url});
+  const PlayItemEvent({required this.id, required this.url, this.title = ''});
 
   @override
-  List<Object?> get props => [id, url];
+  List<Object?> get props => [id, url, title];
 }
 
 /// Internal: forwards connectivity changes (drives the offline strip and

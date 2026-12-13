@@ -19,7 +19,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <!-- Adhan foreground service (plays the full adhan when the app is closed) -->
+    <!-- Foreground services of type mediaPlayback: the adhan (plays the full
+         adhan when the app is closed) and the background Quran/radio player. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
 
@@ -67,6 +68,27 @@
         <receiver
             android:name=".AdhanReceiver"
             android:exported="false" />
+
+        <!-- Background Quran / radio player (audio_service): the media
+             notification and lock-screen controls. Exported because media
+             controllers (the system's media controls, Bluetooth, Android Auto)
+             bind to it through MediaBrowserService. -->
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService"/>
+            </intent-filter>
+        </service>
+        <!-- Headset and Bluetooth play/pause/next buttons. -->
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON"/>
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".AdhanBootReceiver"
             android:exported="false">

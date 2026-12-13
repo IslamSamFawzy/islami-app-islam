@@ -11,6 +11,7 @@ import '../../../../core/widgets/notice_listener.dart';
 import '../../../../core/widgets/sura_audio_tile.dart';
 import '../../../../core/widgets/search_field.dart';
 import '../../../downloads/presentation/widgets/sura_download_control.dart';
+import '../../../player/presentation/widgets/mini_player.dart';
 import '../../domain/entities/reciter.dart';
 import '../cubit/sura_playback_cubit.dart';
 
@@ -100,6 +101,7 @@ class _ReciterSurasBodyState extends State<_ReciterSurasBody> {
                       },
                     ),
             ),
+            const MiniPlayer(),
           ],
         ),
       ),

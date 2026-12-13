@@ -1,29 +1,124 @@
-import 'dart:async';
-
-import 'package:audioplayers/audioplayers.dart';
 import 'package:equatable/equatable.dart';
 
-/// What the one app-wide player is on: the tag whoever started it supplied,
-/// and whether it is playing rather than paused.
+/// One item the player can play: a sura from a reciter, a downloaded file or
+/// a live radio stream. [tag] says who started it (see `PlaybackController`);
+/// [title] and [subtitle] are what the media notification and the lock screen
+/// show.
+class AudioTrack extends Equatable {
+  final String tag;
+  final String title;
+  final String subtitle;
+
+  /// A URL to stream, or a path on disk when [isFile].
+  final String uri;
+  final bool isFile;
+
+  /// A live stream: no duration, nothing to seek.
+  final bool isLive;
+
+  const AudioTrack({
+    required this.tag,
+    required this.title,
+    required this.uri,
+    this.subtitle = '',
+    this.isFile = false,
+    this.isLive = false,
+  });
+
+  @override
+  List<Object?> get props => [tag, title, subtitle, uri, isFile, isLive];
+}
+
+/// What the one app-wide player is on: the tag of the track that is loaded,
+/// whether it is playing rather than paused, and the queue around it.
 class AudioStatus extends Equatable {
   /// Empty when nothing is loaded.
   final String tag;
 
   final bool isPlaying;
 
-  const AudioStatus({this.tag = '', this.isPlaying = false});
+  /// Loading or buffering: the track is not making sound yet.
+  final bool isBuffering;
+
+  final List<AudioTrack> queue;
+
+  /// Where [tag] sits in [queue]; -1 when nothing is loaded.
+  final int index;
+
+  const AudioStatus({
+    this.tag = '',
+    this.isPlaying = false,
+    this.isBuffering = false,
+    this.queue = const [],
+    this.index = -1,
+  });
+
+  bool get isEmpty => tag.isEmpty;
+
+  /// The track that is loaded, when it is in the queue.
+  AudioTrack? get track =>
+      index >= 0 && index < queue.length ? queue[index] : null;
+
+  bool get hasNext => index >= 0 && index < queue.length - 1;
+
+  bool get hasPrevious => index > 0;
 
   @override
-  List<Object?> get props => [tag, isPlaying];
+  List<Object?> get props => [tag, isPlaying, isBuffering, queue, index];
 }
 
-/// App-wide audio playback (radio streams, reciters, online adhan).
+/// Where the loaded track is. [duration] is null for a live stream or before
+/// the track has loaded.
+class AudioProgress extends Equatable {
+  final Duration position;
+  final Duration buffered;
+  final Duration? duration;
+
+  const AudioProgress({
+    this.position = Duration.zero,
+    this.buffered = Duration.zero,
+    this.duration,
+  });
+
+  @override
+  List<Object?> get props => [position, buffered, duration];
+}
+
+/// The answer to a request to play.
+enum PlayOutcome {
+  started,
+
+  /// Something that must not be talked over holds the audio (the adhan).
+  blocked,
+
+  /// The source could not be loaded (no connection, a broken file).
+  failed,
+}
+
+/// Whether the player may make sound right now. The adhan implements it: the
+/// Quran never plays over it. Every way of starting playback asks — a tap in
+/// the app, the notification, a headset button.
+abstract class PlaybackGate {
+  Future<bool> allowsPlayback();
+}
+
+/// A gate that is always open, for an app (or a test) with nothing to yield to.
+class OpenPlaybackGate implements PlaybackGate {
+  const OpenPlaybackGate();
+
+  @override
+  Future<bool> allowsPlayback() async => true;
+}
+
+/// App-wide audio playback (radio streams and reciters, streamed or offline),
+/// which keeps playing in the background with a media notification.
 ///
-/// There is one player, so there is one owner: every play call carries a [tag]
-/// naming what is being played, and [status] tells anyone who asks whether the
-/// audio is still theirs. The plugin's types stay behind this contract.
+/// There is one player, so there is one owner: every track carries a tag
+/// naming who started it, and [status] tells anyone who asks whether the
+/// audio is still theirs. The plugins' types stay behind this contract.
 abstract class AudioPlayerService {
-  /// Every change of what is loaded and whether it is playing.
+  /// Every change of what is loaded and whether it is playing. Synchronous,
+  /// so a screen sees a handover in the same turn it happens.
   Stream<AudioStatus> get statusStream;
 
   /// What is loaded right now.
@@ -32,97 +127,35 @@ abstract class AudioPlayerService {
   /// Whether audio is playing (as opposed to paused or stopped).
   bool get isPlaying;
 
-  /// Stops any current audio and starts streaming [url] as [tag].
-  Future<void> playUrl(String url, {required String tag});
+  /// Where the loaded track is, now.
+  AudioProgress get progress;
 
-  /// Stops any current audio and plays a local file as [tag] (works offline).
-  Future<void> playFile(String path, {required String tag});
+  /// [progress] a few times a second, for as long as someone listens.
+  Stream<AudioProgress> get progressStream;
+
+  /// Replaces whatever is loaded with [tracks] and plays from [index]. The
+  /// queue then moves on by itself, and the notification can skip through it.
+  Future<PlayOutcome> playQueue(List<AudioTrack> tracks, {int index = 0});
 
   Future<void> pause();
 
-  Future<void> resume();
+  /// Resumes what is paused, unless the [PlaybackGate] says no.
+  Future<PlayOutcome> resume();
 
   /// Pauses what is playing, or resumes what is paused.
-  Future<void> togglePause();
+  Future<PlayOutcome> togglePause();
 
-  /// Stops playback and gives up the tag.
+  Future<void> seek(Duration position);
+
+  Future<void> skipToNext();
+
+  Future<void> skipToPrevious();
+
+  /// Plays the queue's track at [index].
+  Future<void> skipToIndex(int index);
+
+  /// Stops playback, empties the queue and gives up the tag.
   Future<void> stop();
 
   Future<void> dispose();
-}
-
-/// [AudioPlayerService] implementation backed by the audioplayers plugin.
-class AudioPlayerServiceImpl implements AudioPlayerService {
-  final AudioPlayer _player;
-
-  // Synchronous so a screen sees the handover in the same turn it happens.
-  final _statusController = StreamController<AudioStatus>.broadcast(sync: true);
-  late final StreamSubscription<PlayerState> _playerSub;
-
-  AudioStatus _status = const AudioStatus();
-
-  AudioPlayerServiceImpl({AudioPlayer? player})
-    : _player = player ?? AudioPlayer() {
-    _playerSub = _player.onPlayerStateChanged.listen((state) {
-      _emit(
-        AudioStatus(tag: _status.tag, isPlaying: state == PlayerState.playing),
-      );
-    });
-  }
-
-  @override
-  Stream<AudioStatus> get statusStream => _statusController.stream;
-
-  @override
-  AudioStatus get status => _status;
-
-  @override
-  bool get isPlaying => _player.state == PlayerState.playing;
-
-  @override
-  Future<void> playUrl(String url, {required String tag}) async {
-    _takeOver(tag);
-    await _player.stop();
-    await _player.play(UrlSource(url));
-  }
-
-  @override
-  Future<void> playFile(String path, {required String tag}) async {
-    _takeOver(tag);
-    await _player.stop();
-    await _player.play(DeviceFileSource(path));
-  }
-
-  @override
-  Future<void> pause() => _player.pause();
-
-  @override
-  Future<void> resume() => _player.resume();
-
-  @override
-  Future<void> togglePause() => isPlaying ? pause() : resume();
-
-  @override
-  Future<void> stop() async {
-    _emit(const AudioStatus());
-    await _player.stop();
-  }
-
-  @override
-  Future<void> dispose() async {
-    await _playerSub.cancel();
-    await _statusController.close();
-    await _player.dispose();
-  }
-
-  /// Hands the player to [tag] before the source changes, so the screen that
-  /// owned it sees the handover immediately.
-  void _takeOver(String tag) =>
-      _emit(AudioStatus(tag: tag, isPlaying: _status.isPlaying));
-
-  void _emit(AudioStatus status) {
-    if (status == _status) return;
-    _status = status;
-    if (!_statusController.isClosed) _statusController.add(status);
-  }
 }

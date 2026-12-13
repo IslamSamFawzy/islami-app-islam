@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:islami/core/services/audio_player_service.dart';
 import 'package:islami/core/services/download_service.dart';
 import 'package:islami/features/downloads/data/datasources/downloads_local_data_source.dart';
 import 'package:islami/features/downloads/data/models/download_entry_model.dart';
@@ -18,57 +16,7 @@ import 'package:islami/features/downloads/domain/usecases/save_download.dart';
 import 'package:islami/features/downloads/presentation/bloc/downloads_bloc.dart';
 import 'package:islami/features/downloads/presentation/cubit/downloads_playback_cubit.dart';
 
-class _FakeAudio implements AudioPlayerService {
-  final _controller = StreamController<AudioStatus>.broadcast(sync: true);
-  AudioStatus _status = const AudioStatus();
-  String? playedFile;
-  int stops = 0;
-  int pauses = 0;
-  int resumes = 0;
-
-  @override
-  Stream<AudioStatus> get statusStream => _controller.stream;
-  @override
-  AudioStatus get status => _status;
-  @override
-  bool get isPlaying => _status.isPlaying;
-  @override
-  Future<void> playFile(String path, {required String tag}) async {
-    playedFile = path;
-    _emit(AudioStatus(tag: tag, isPlaying: true));
-  }
-
-  @override
-  Future<void> playUrl(String url, {required String tag}) async =>
-      _emit(AudioStatus(tag: tag, isPlaying: true));
-  @override
-  Future<void> pause() async {
-    pauses++;
-    _emit(AudioStatus(tag: _status.tag));
-  }
-
-  @override
-  Future<void> resume() async {
-    resumes++;
-    _emit(AudioStatus(tag: _status.tag, isPlaying: true));
-  }
-
-  @override
-  Future<void> togglePause() => isPlaying ? pause() : resume();
-  @override
-  Future<void> stop() async {
-    stops++;
-    _emit(const AudioStatus());
-  }
-
-  @override
-  Future<void> dispose() async => _controller.close();
-
-  void _emit(AudioStatus status) {
-    _status = status;
-    _controller.add(status);
-  }
-}
+import '../../../../helpers/fake_audio_player_service.dart';
 
 class _FakeDownloadService implements DownloadService {
   final List<String> deleted = [];
@@ -129,7 +77,7 @@ Future<void> _settle() =>
     Future<void>.delayed(const Duration(milliseconds: 20));
 
 void main() {
-  late _FakeAudio audio;
+  late FakeAudioPlayerService audio;
   late _FakeDownloadService service;
   late _FakeLocal local;
   late DownloadsBloc bloc;
@@ -151,7 +99,7 @@ void main() {
   );
 
   setUp(() {
-    audio = _FakeAudio();
+    audio = FakeAudioPlayerService();
     service = _FakeDownloadService();
     local = _FakeLocal();
     final repository = DownloadsRepositoryImpl(
@@ -179,7 +127,7 @@ void main() {
     final cubit = build();
     await cubit.toggle(entry);
 
-    expect(audio.playedFile, file.path);
+    expect(audio.played, [file.path]);
     expect(cubit.state.currentKey, entry.key);
 
     await cubit.close();
@@ -221,7 +169,7 @@ void main() {
 
     await cubit.toggle(_entry('1', '2', '/no/such/file.mp3'));
 
-    expect(audio.playedFile, isNull);
+    expect(audio.queues, isEmpty);
     expect(cubit.state.notice.message, isNotEmpty);
     expect(cubit.state.notice.id, 1);
 
@@ -252,19 +200,52 @@ void main() {
     await dir.delete(recursive: true);
   });
 
-  test('close stops only when this screen owns the audio', () async {
-    final fresh = build();
-    await fresh.close();
-    expect(audio.stops, 0); // never played here → do not touch the player
-
+  test('leaving Downloads leaves the audio playing', () async {
     final dir = await Directory.systemTemp.createTemp('dl_close');
     final file = File('${dir.path}/2.mp3');
     await file.writeAsString('audio');
     final cubit = build();
     await cubit.toggle(indexed('1', '2', file.path));
     await cubit.close();
-    expect(audio.stops, 1);
 
+    expect(audio.stops, 0);
+    expect(audio.isPlaying, isTrue);
+    await dir.delete(recursive: true);
+  });
+
+  test("a tap queues that reciter's downloads in sura order", () async {
+    final dir = await Directory.systemTemp.createTemp('dl_queue');
+    Future<DownloadEntry> save(String reciter, String sura) async {
+      final file = File('${dir.path}/$reciter-$sura.mp3');
+      await file.writeAsString('audio');
+      return indexed(reciter, sura, file.path);
+    }
+
+    await save('1', '18');
+    final two = await save('1', '2');
+    await save('1', '114');
+    await save('9', '1'); // another reciter: not in this queue
+    final gone = await save('1', '36');
+    bloc.add(const LoadDownloadsEvent());
+    await _settle();
+    expect(bloc.state.entriesForReciter('1'), hasLength(4));
+    // A file deleted outside the app since the index was read is left out.
+    await File(gone.path).delete();
+
+    final cubit = build();
+    await cubit.toggle(two);
+
+    final queue = audio.queues.single;
+    expect(queue.map((t) => t.tag), [
+      'downloads#1/2',
+      'downloads#1/18',
+      'downloads#1/114',
+    ]);
+    expect(queue.every((t) => t.isFile), isTrue);
+    expect(queue.first.title, 'سورة البقرة');
+    expect(audio.startIndexes.single, 0);
+
+    await cubit.close();
     await dir.delete(recursive: true);
   });
 }
