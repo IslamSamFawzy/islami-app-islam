@@ -1,5 +1,6 @@
 package com.thecofounderstudio.islami
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -20,7 +21,10 @@ import androidx.core.app.NotificationManagerCompat
  * all there is to hear in this case.
  */
 object AdhanReminderNotification {
-    private const val CHANNEL_ID = "adhan_reminder"
+    // v2: shown in full on the lock screen. The first channel is deleted, as
+    // its settings cannot change.
+    private const val CHANNEL_ID = "adhan_reminder_v2"
+    private const val OLD_CHANNEL_ID = "adhan_reminder"
     private const val NOTIF_ID = 7002
 
     fun show(context: Context, prayer: String) {
@@ -44,6 +48,7 @@ object AdhanReminderNotification {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             // Pre-O devices take the sound from the notification itself.
             .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
@@ -59,6 +64,7 @@ object AdhanReminderNotification {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as NotificationManager
+        nm.deleteNotificationChannel(OLD_CHANNEL_ID)
         val channel = NotificationChannel(
             CHANNEL_ID,
             "Prayer time reminder",
@@ -73,6 +79,7 @@ object AdhanReminderNotification {
                     .build(),
             )
             enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(channel)
     }

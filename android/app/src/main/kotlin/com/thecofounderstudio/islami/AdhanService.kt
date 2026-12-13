@@ -1,5 +1,6 @@
 package com.thecofounderstudio.islami
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -26,6 +27,10 @@ import androidx.core.app.NotificationCompat
  * the notification channels are intentionally SILENT — a channel sound would
  * play a second, uncontrollable adhan on top of the MediaPlayer one.
  *
+ * Silent is not the same as quiet, though: the channels are high importance
+ * and the notification is not marked silent, so it drops down as a heads-up
+ * and shows in full on the lock screen, where Stop works without unlocking.
+ *
  * The adhan always wins over the app's own player: it takes the audio focus
  * for as long as it plays (transient, so the Quran or radio pauses and then
  * resumes when the focus comes back), and [isPlaying] lets the app refuse to
@@ -46,9 +51,15 @@ class AdhanService : Service() {
             private set
 
         const val ACTION_STOP = "com.thecofounderstudio.islami.ACTION_STOP_ADHAN"
-        private const val CHANNEL_REGULAR = "adhan_regular_v2"
-        private const val CHANNEL_FAJR = "adhan_fajr_v2"
-        private const val OLD_CHANNEL = "adhan_channel"
+        // v3: v2 was posted silent, so it never peeked. A channel's settings
+        // are fixed once created; new ids are how they change.
+        private const val CHANNEL_REGULAR = "adhan_regular_v3"
+        private const val CHANNEL_FAJR = "adhan_fajr_v3"
+        private val OLD_CHANNELS = listOf(
+            "adhan_channel",
+            "adhan_regular_v2",
+            "adhan_fajr_v2",
+        )
         private const val NOTIF_ID = 7001
     }
 
@@ -81,14 +92,31 @@ class AdhanService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val openApp = PendingIntent.getActivity(
+            this,
+            3,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        // Not setSilent: that would also stop the heads-up. The channel has
+        // no sound and no vibration, so the only thing heard is the adhan.
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("الأذان")
             .setContentText("حان وقت صلاة $prayer")
             .setOngoing(true)
-            .setSilent(true)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(
+                NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE,
+            )
+            .setContentIntent(openApp)
             .addAction(0, "إيقاف", stopPending)
             .build()
 
@@ -180,9 +208,9 @@ class AdhanService : Service() {
     private fun ensureChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // The old channel baked in the default sound and can never be changed —
-        // drop it and use fresh, silent v2 channels.
-        nm.deleteNotificationChannel(OLD_CHANNEL)
+        // adhan_channel baked in the default sound; v2 never peeked. Neither
+        // can be changed, so both go.
+        OLD_CHANNELS.forEach(nm::deleteNotificationChannel)
         for ((id, name) in listOf(
             CHANNEL_REGULAR to "Adhan",
             CHANNEL_FAJR to "Adhan (Fajr)",
@@ -195,6 +223,7 @@ class AdhanService : Service() {
                 description = "Adhan playback notification"
                 setSound(null, null)
                 enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(channel)
         }
