@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/waqf_credit.dart';
 import '../../domain/entities/azkar.dart';
 
 /// The words the book opens the chapter with, and its note on them.
@@ -47,7 +48,8 @@ class AzkarPrefaceCard extends StatelessWidget {
   }
 }
 
-/// The line crediting the book the azkar are taken from.
+/// The end of the list: "وقف لله تعالى", as the book asks, with the book,
+/// its author and edition, and the chapter the azkar are from.
 class AzkarSourceNote extends StatelessWidget {
   final AzkarSource source;
 
@@ -56,19 +58,8 @@ class AzkarSourceNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Text(
-        'المصدر: ${source.book}، ${source.author}، ${source.chapter}. '
-        '${source.edition}.',
-        textAlign: TextAlign.center,
-        textDirection: TextDirection.rtl,
-        style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-          color: AppColors.primaryColor.withValues(alpha: 0.75),
-          fontWeight: FontWeight.w400,
-          fontSize: 12,
-          height: 1.6,
-        ),
-      ),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: WaqfCredit(detail: 'الباب ${source.chapter}'),
     );
   }
 }

@@ -154,7 +154,7 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
             ),
             actions: [
               IconButton(
-                tooltip: 'About the Quran text',
+                tooltip: 'About the texts',
                 icon: const Icon(Icons.info_outline),
                 onPressed: () => Navigator.pushNamed(
                   context,

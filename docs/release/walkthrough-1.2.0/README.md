@@ -68,6 +68,8 @@ physical device was used.
 | 33 | The Fajr adhan has started while a sura plays: the sura pauses (Play shows), and the adhan notification has إيقاف |
 | 34 | After إيقاف, the adhan ends and the sura resumes by itself (Pause shows) |
 | 35 | Stop on the media controls: playback and its controls end |
+| 36 | The end of the morning azkar: «وقف لله تعالى», the book, its author and edition, and the chapter (the evening list ends the same way) |
+| 37 | "About the texts" (formerly "About the Quran text"): the Quran credits, then Hisn al-Muslim with «وقف لله تعالى» |
 
 The declaration video (`docs/release/fgs-video/islami-fgs-mediaplayback-1.2.0.mp4`)
 shows 33-35 in one 75 s take; see `docs/release/foreground-service.md`.

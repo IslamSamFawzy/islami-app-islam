@@ -105,10 +105,11 @@ Captured on the `Pixel_9_Pro_XL` emulator at 1344×2992 (well over Play's
 | 7 | `07-prayer-guide.png` | Salah tab, overview card with the figure mid-posture (not standing still). |
 | 8 | `08-qibla.png` | Qibla compass resolved, needle drawn, with the bearing and "km to Mecca" beneath it. |
 
-## Quran text credits
+## Text credits
 
-Shown in the app under the reader's info button ("About the Quran text"), as
-the sources' terms ask (details in `tool/quran_source/SOURCE.md`):
+Shown in the app under the Mushaf reader's info button ("About the texts"),
+as the sources' terms ask. Details are in `tool/quran_source/SOURCE.md` and
+`tool/azkar_source/SOURCE.md`.
 
 * Quran text and the Uthmanic Hafs font (v2.0): King Fahd Glorious Quran
   Printing Complex (KFGQPC), Madinah — https://qurancomplex.gov.sa
@@ -116,6 +117,18 @@ the sources' terms ask (details in `tool/quran_source/SOURCE.md`):
   Universal Library (QUL) by Tarteel — https://qul.tarteel.ai
 * Juz, quarter and sajdah data (CC BY), and the Uthmani text the app is checked
   against: Tanzil Project — https://tanzil.net
+* Morning and evening azkar: chapter 27 of Hisn al-Muslim (حصن المسلم من
+  أذكار الكتاب والسنة) by Sa'id bin Ali bin Wahf al-Qahtani. The edition is
+  مطبعة سفير، الرياض, distributed by مؤسسة الجريسي, and the text comes via
+  ketabonline.com, book 3969.
+  * The book allows free distribution with nothing removed, added or
+    changed, provided «وقف لله تعالى» is written on it.
+  * So the app shows, at the end of both azkar screens and on "About the
+    texts":
+    * «وقف لله تعالى»
+    * «الأذكار من كتاب حصن المسلم من أذكار الكتاب والسنة — سعيد بن علي بن وهف
+      القحطاني»
+    * the edition.
 
 ## Category and contact
 
