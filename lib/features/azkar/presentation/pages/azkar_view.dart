@@ -3,12 +3,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/gen/assets.gen.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_background.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../domain/entities/azkar.dart';
 import '../bloc/azkar_bloc.dart';
+import '../widgets/azkar_preface.dart';
+import '../widgets/zikr_card.dart';
 
 class AzkarView extends StatelessWidget {
   static const String routeName = '/azkar';
@@ -20,17 +21,18 @@ class AzkarView extends StatelessWidget {
     final type = ModalRoute.of(context)!.settings.arguments as AzkarType;
     return BlocProvider(
       create: (_) => sl<AzkarBloc>()..add(LoadAzkarEvent(type)),
-      child: const _AzkarViewBody(),
+      child: _AzkarViewBody(type: type),
     );
   }
 }
 
 class _AzkarViewBody extends StatelessWidget {
-  const _AzkarViewBody();
+  final AzkarType type;
+
+  const _AzkarViewBody({required this.type});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return AppBackground(
       image: Assets.images.timeBackground,
       // The list draws its own padding; a bottom inset would change it.
@@ -45,7 +47,12 @@ class _AzkarViewBody extends StatelessWidget {
             return ErrorView(message: state.errorMessage);
           }
 
-          final azkar = state.collection!.azkar;
+          final collection = state.collection!;
+          final azkar = collection.azkar;
+          final preface = collection.preface;
+          final source = collection.source;
+          // The preface, then the azkar, then where they come from.
+          final before = preface == null ? 0 : 1;
           return ListView.separated(
             // The list scrolls under the navigation bar but ends above it.
             padding: EdgeInsets.fromLTRB(
@@ -54,63 +61,15 @@ class _AzkarViewBody extends StatelessWidget {
               16,
               16 + MediaQuery.paddingOf(context).bottom,
             ),
-            itemCount: azkar.length,
+            itemCount: before + azkar.length + (source == null ? 0 : 1),
             separatorBuilder: (_, _) => const SizedBox(height: 14),
             itemBuilder: (context, index) {
-              final zikr = azkar[index];
-              return Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryColor.withValues(alpha: 0.9),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      zikr.text,
-                      textAlign: TextAlign.center,
-                      textDirection: TextDirection.rtl,
-                      style: theme.textTheme.bodyLarge!.copyWith(
-                        color: AppColors.titleTextColor,
-                        height: 1.9,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (zikr.note.isNotEmpty) ...[
-                          Text(
-                            zikr.note,
-                            style: const TextStyle(
-                              color: AppColors.titleTextColor,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                        ],
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.backgroundColor,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            'التكرار: ${zikr.count}',
-                            style: const TextStyle(
-                              color: AppColors.primaryColor,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+              if (index < before) return AzkarPrefaceCard(preface: preface!);
+              final i = index - before;
+              if (i == azkar.length) return AzkarSourceNote(source: source!);
+              return ZikrCard(
+                zikr: azkar[i],
+                showEveningNotes: type == AzkarType.evening,
               );
             },
           );
