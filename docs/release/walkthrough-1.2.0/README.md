@@ -7,9 +7,10 @@ alongside it as `com.thecofounderstudio.islami.test` (a temporary
 `applicationIdSuffix`, not committed). That copy started from a fresh
 install, so the onboarding shows.
 
-The adhan shots and the FGS video come from the same build with one more
-temporary change: it scheduled one test adhan 50–75 s after the Time tab
-opened. The phone's clock was not touched.
+The adhan shots come from the same build with one more temporary change:
+it scheduled one test adhan 50–75 s after the Time tab opened. The phone's
+clock was not touched. (A declaration video recorded on the phone with it
+was later replaced by the emulator take and removed from the history.)
 
 Notification and lock-screen shots are cropped to the app's own cards.
 

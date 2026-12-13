@@ -65,8 +65,9 @@ set back to `default`. Nothing in the app was changed for the recording:
 the adhan is the real Fajr alarm.
 
 This take replaces a 4 min 31 s take from a physical phone, which was
-committed with the first 1.2.0 (5) build. That file had already been
-pushed, so it is replaced, not removed from the history.
+committed with the first 1.2.0 (5) build. That recording was removed from
+the repository's history on 2026-12-14 (the 1.2.0 (5) release commit and
+those after it were rewritten), so only this take remains.
 
 Times are the emulator's clock, shown in the status bar. "Media" is the
 media session's state at that moment (`dumpsys media_session`):
