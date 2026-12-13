@@ -9,15 +9,23 @@ import 'package:islami/features/quran/domain/entities/mushaf_page.dart';
 import 'package:islami/features/quran/presentation/widgets/mushaf_page_layout.dart';
 import 'package:islami/features/quran/presentation/widgets/mushaf_page_widget.dart';
 
-/// The gap between two words of a justified line, in em, must stay close to
-/// the Mushaf's. Before 1.2.0 every page was drawn at the size the widest of
-/// all 8,820 lines needed, which left a median gap of 0.85 em and up to 3.4 em;
-/// each page is now drawn at the size its own widest line needs.
+/// Two words of a Mushaf line are one natural space apart, as in print, and
+/// nothing else: a line fills the width by being fitted to it as a whole.
 ///
-/// Limits (em of the Hafs font), measured with the real font:
-const double medianGapLimit = 0.40; // measured 0.35
-const double p99GapLimit = 0.90; // measured 0.86
-const double maxGapLimit = 1.70; // measured 1.66 (a line of few long words)
+/// Up to 1.2.0 (5)'s first build, lines were justified by opening their gaps
+/// (median 0.35 em, widest 1.66 em); before that, at one size for all pages,
+/// the median gap was 0.85 em and the widest 3.37 em.
+///
+/// Limits, with the real font:
+/// * the gap is the font's own space, 0.22 em, times the line's horizontal
+///   fit; so on the page it is never more than [maxGapInEm] = 0.22 em x the
+///   largest fit (1.45, a six-word line on page 171), rounded up.
+/// * a line's fit: 5th-95th percentile within 0.85-1.20, all within
+///   0.75-1.46.
+/// * a page's size: within 5% of the typical page's.
+const double maxGapInEm = 0.33;
+const double minScale = 0.75;
+const double maxScale = 1.46;
 
 double _quantile(List<double> sorted, double q) =>
     sorted[(q * (sorted.length - 1)).floor()];
@@ -36,61 +44,92 @@ void main() {
     }
   });
 
-  test('every page: the word gaps stay within the limits', () async {
+  double width(String text) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          fontFamily: MushafPageWidget.fontFamily,
+          fontSize: 100,
+        ),
+      ),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    final w = painter.width / 100;
+    painter.dispose();
+    return w;
+  }
+
+  test('the word gap is the font\'s own space', () {
+    // Alef does not join, so the space is all that differs.
+    final space = width('ا ا') - width('اا');
+    expect(space, closeTo(MushafPageLayout.wordGapInEm, 0.002));
+  });
+
+  test('every page: lines fill the width at the natural spacing, and the '
+      'size barely moves from page to page', () async {
     final repo = MushafRepositoryImpl(
       localDataSource: MushafLocalDataSourceImpl(),
     );
-    final gaps = <double>[];
-    final pageWidths = <double>[];
-    var worst = (0, 0, 0.0);
+    final scales = <double>[];
+    final natural = <double>[];
+    final sizes = <double>[];
+    var worst = (0, 0, 1.0);
     for (var p = 1; p <= 604; p++) {
       final page = (await repo.getPage(p)).getOrElse(() => throw 'page $p');
       final pageEm = MushafPageMetrics.widthInEm(
         page,
         fontFamily: MushafPageWidget.fontFamily,
       );
-      expect(pageEm, lessThan(MushafPageWidget.widthInEm), reason: 'page $p');
-      var justified = false;
+      // The size relative to the typical page's.
+      final size = MushafPageLayout.typicalWidthInEm / pageEm;
+      expect(size, inInclusiveRange(0.95 - 1e-9, 1.05 + 1e-9), reason: 'p$p');
+      sizes.add(size);
       for (final (i, line) in page.lines.indexed) {
         if (line is! AyahLine || line.centered) continue;
-        justified = true;
-        final count = line.words
-            .where((w) => w.kind != MushafWordKind.empty)
-            .length;
-        if (count < 2) continue;
-        final glyphs = MushafPageMetrics.glyphWidthInEm(
+        natural.add(
+          MushafPageMetrics.naturalWidthInEm(
+            line.words,
+            fontFamily: MushafPageWidget.fontFamily,
+          ),
+        );
+        final scale = MushafPageMetrics.lineScale(
           line.words,
+          pageWidthInEm: pageEm,
           fontFamily: MushafPageWidget.fontFamily,
         );
-        final gap = (pageEm - glyphs) / (count - 1);
         expect(
-          gap,
-          greaterThanOrEqualTo(MushafPageLayout.minGapInEm - 1e-9),
-          reason: 'page $p line ${i + 1} is wider than its page',
+          MushafPageLayout.wordGapInEm * scale,
+          lessThanOrEqualTo(maxGapInEm),
+          reason: 'page $p line ${i + 1}',
         );
-        gaps.add(gap);
-        if (gap > worst.$3) worst = (p, i + 1, gap);
+        scales.add(scale);
+        if ((scale - 1).abs() > (worst.$3 - 1).abs()) worst = (p, i + 1, scale);
       }
-      if (justified) pageWidths.add(pageEm);
     }
-    gaps.sort();
-    pageWidths.sort();
+    scales.sort();
+    natural.sort();
+    sizes.sort();
     // ignore: avoid_print
     print(
-      'gaps (em): median ${_quantile(gaps, .5).toStringAsFixed(3)}, '
-      'p99 ${_quantile(gaps, .99).toStringAsFixed(3)}, widest $worst; '
-      'page widths (em) ${pageWidths.first.toStringAsFixed(2)}'
-      '..${pageWidths.last.toStringAsFixed(2)}, '
-      'median ${_quantile(pageWidths, .5).toStringAsFixed(2)}',
+      'line fit: p5 ${_quantile(scales, .05).toStringAsFixed(3)}, '
+      'median ${_quantile(scales, .5).toStringAsFixed(3)}, '
+      'p95 ${_quantile(scales, .95).toStringAsFixed(3)}, '
+      '${scales.first.toStringAsFixed(3)}..${scales.last.toStringAsFixed(3)}'
+      ' (furthest: $worst); page size ${sizes.first.toStringAsFixed(3)}'
+      '..${sizes.last.toStringAsFixed(3)}, '
+      'p5-p95 ${_quantile(sizes, .05).toStringAsFixed(3)}'
+      '-${_quantile(sizes, .95).toStringAsFixed(3)}',
     );
-    expect(gaps, hasLength(8790));
-    expect(_quantile(gaps, .5), lessThanOrEqualTo(medianGapLimit));
-    expect(_quantile(gaps, .99), lessThanOrEqualTo(p99GapLimit));
-    expect(gaps.last, lessThanOrEqualTo(maxGapLimit));
-    // Pages 1 and 2 are drawn at the median page's size.
+    expect(scales, hasLength(8790));
+    expect(_quantile(scales, .05), greaterThanOrEqualTo(0.85));
+    expect(_quantile(scales, .95), lessThanOrEqualTo(1.20));
+    expect(scales.first, greaterThanOrEqualTo(minScale));
+    expect(scales.last, lessThanOrEqualTo(maxScale));
+    // The typical width is the median line's.
     expect(
       MushafPageLayout.typicalWidthInEm,
-      closeTo(_quantile(pageWidths, .5), 0.3),
+      closeTo(_quantile(natural, .5), 0.01),
     );
   }, timeout: const Timeout(Duration(minutes: 3)));
 
@@ -101,10 +140,11 @@ void main() {
     'large phone': Size(424, 790),
     'tablet': Size(776, 1090),
   };
-  const pages = [3, 50, 187, 293, 377, 582, 604];
+  const pages = [1, 2, 3, 50, 187, 293, 377, 582, 604];
 
   for (final MapEntry(key: screen, value: box) in screens.entries) {
-    testWidgets('$screen: drawn gaps stay within the limits', (tester) async {
+    testWidgets('$screen: every full line spans the width, the gaps are the '
+        'natural space, short lines are centred', (tester) async {
       final repo = MushafRepositoryImpl(
         localDataSource: MushafLocalDataSourceImpl(),
       );
@@ -112,7 +152,7 @@ void main() {
         ..physicalSize = box * 2
         ..devicePixelRatio = 2;
       addTearDown(tester.view.reset);
-      final gaps = <double>[];
+      final fontSizes = <int, double>{};
       for (final p in pages) {
         final page = (await tester.runAsync(() => repo.getPage(p)))!
             .getOrElse(() => throw 'page $p');
@@ -129,53 +169,79 @@ void main() {
             ),
           ),
         );
-        final layout = MushafPageLayout.fit(
-          widthInEm: MushafPageMetrics.widthInEm(
-            page,
-            fontFamily: MushafPageWidget.fontFamily,
-          ),
-          size: box,
+        final pageEm = MushafPageMetrics.widthInEm(
+          page,
+          fontFamily: MushafPageWidget.fontFamily,
         );
+        final layout = MushafPageLayout.fit(widthInEm: pageEm, size: box);
+        fontSizes[p] = layout.fontSize;
         final left = (box.width - layout.textWidth) / 2;
-        final texts = find.descendant(
-          of: find.byType(MushafPageWidget),
-          matching: find.byType(Text),
-        );
-        // The words of each justified line, by the slot they are drawn in.
-        final justifiedSlots = {
-          for (final (i, line) in page.lines.indexed)
-            if (line is AyahLine && !line.centered) i,
-        };
+        final right = left + layout.textWidth;
+        // Where page 1 and 2's few lines start: they sit in the middle.
+        final top = page.lines.length < MushafPageWidget.linesPerPage
+            ? (box.height - page.lines.length * layout.lineHeight) / 2
+            : 0.0;
         final bySlot = <int, List<Rect>>{};
-        for (final element in texts.evaluate()) {
+        for (final element in find
+            .descendant(
+              of: find.byType(MushafPageWidget),
+              matching: find.byType(Text),
+            )
+            .evaluate()) {
           final text = element.widget as Text;
           if (text.style?.fontFamily != MushafPageWidget.fontFamily) continue;
           expect(text.style!.fontSize, layout.fontSize, reason: 'page $p');
           final rect = tester.getRect(find.byWidget(text));
-          final slot = rect.center.dy ~/ layout.lineHeight;
-          if (justifiedSlots.contains(slot)) {
-            (bySlot[slot] ??= []).add(rect);
-          }
+          (bySlot[(rect.center.dy - top) ~/ layout.lineHeight] ??= []).add(
+            rect,
+          );
         }
-        expect(bySlot.keys.toSet(), justifiedSlots, reason: 'page $p');
-        for (final MapEntry(key: slot, value: rects) in bySlot.entries) {
-          rects.sort((a, b) => b.right.compareTo(a.right)); // right to left
-          final pad = layout.fontSize * MushafPageLayout.minGapInEm / 2;
-          // Justified: from the right edge of the text block to its left.
-          expect(rects.first.right + pad,
-              closeTo(left + layout.textWidth, 1), reason: 'p$p slot $slot');
-          expect(rects.last.left - pad, closeTo(left, 1),
-              reason: 'p$p slot $slot');
-          for (var i = 1; i < rects.length; i++) {
-            final gap = (rects[i - 1].left - rects[i].right) / layout.fontSize;
-            expect(gap, lessThanOrEqualTo(maxGapLimit),
-                reason: 'page $p slot $slot');
-            gaps.add(gap);
+        for (final (i, line) in page.lines.indexed) {
+          if (line is! AyahLine && line is! BasmalaLine) continue;
+          final rects = bySlot[i]!
+            ..sort((a, b) => b.right.compareTo(a.right)); // right to left
+          final words = line is AyahLine
+              ? line.words.where((w) => w.kind != MushafWordKind.empty)
+              : null;
+          final justified = line is AyahLine && !line.centered;
+          final scale = justified
+              ? MushafPageMetrics.lineScale(
+                  words!,
+                  pageWidthInEm: pageEm,
+                  fontFamily: MushafPageWidget.fontFamily,
+                )
+              : 1.0;
+          final why = '$screen p$p line ${i + 1}';
+          if (justified) {
+            // Edge to edge.
+            expect(rects.first.right, closeTo(right, 1), reason: why);
+            expect(rects.last.left, closeTo(left, 1), reason: why);
+          } else {
+            // Short as in print, and centred.
+            expect(rects.first.right - rects.last.left,
+                lessThan(layout.textWidth), reason: why);
+            expect(
+              (rects.last.left - left) - (right - rects.first.right),
+              closeTo(0, 1.5),
+              reason: why,
+            );
+          }
+          for (var k = 1; k < rects.length; k++) {
+            final gap = (rects[k - 1].left - rects[k].right) / layout.fontSize;
+            expect(gap, closeTo(MushafPageLayout.wordGapInEm * scale, 0.02),
+                reason: why);
+            expect(gap, lessThanOrEqualTo(maxGapInEm), reason: why);
           }
         }
       }
-      gaps.sort();
-      expect(_quantile(gaps, .5), lessThanOrEqualTo(medianGapLimit + 0.05));
+      // The visible text size: the same on every page within the band.
+      final sizes = fontSizes.values.toList()..sort();
+      // ignore: avoid_print
+      print(
+        '$screen: font ${sizes.first.toStringAsFixed(1)}-'
+        '${sizes.last.toStringAsFixed(1)} px over pages $pages',
+      );
+      expect(sizes.last / sizes.first, lessThanOrEqualTo(1.05 / 0.95 + 1e-9));
     });
   }
 }

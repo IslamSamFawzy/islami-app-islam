@@ -7,10 +7,10 @@ import '../../domain/entities/mushaf_page.dart';
 import 'mushaf_page_layout.dart';
 
 /// One Mushaf page laid out as print lays it out: 15 line slots, each line
-/// breaking where the Mushaf breaks it and justified across the full width.
-/// Nothing is reflowed. The words are drawn at the size the page's own widest
-/// line needs to fill the width ([MushafPageLayout]), so the gaps between
-/// them stay close to print's.
+/// breaking where the Mushaf breaks it and filling the full width. Nothing is
+/// reflowed. Two words are always one natural space apart; a line fills the
+/// width by being fitted to it as a whole ([MushafPageLayout]), never by
+/// opening its gaps.
 class MushafPageWidget extends StatelessWidget {
   final MushafPage page;
 
@@ -29,13 +29,8 @@ class MushafPageWidget extends StatelessWidget {
   /// The Mushaf's page height, in lines.
   static const int linesPerPage = MushafPageLayout.linesPerPage;
 
-  /// The widest of the 8,820 ayah lines (page 552, line 10) with
-  /// [minGapInEm] between its words, in em of the Hafs font: no page is
-  /// wider than this (tested).
-  static const double widthInEm = 21.5;
-
-  /// The least room left between two words of a justified line.
-  static const double minGapInEm = MushafPageLayout.minGapInEm;
+  /// The room between two words: the font's own space.
+  static const double wordGapInEm = MushafPageLayout.wordGapInEm;
 
   static const String fontFamily = 'UthmanicHafs';
 
@@ -61,7 +56,7 @@ class MushafPageWidget extends StatelessWidget {
               SizedBox(
                 width: layout.textWidth,
                 height: layout.lineHeight,
-                child: _line(line, layout.fontSize),
+                child: _line(line, layout),
               ),
           ],
         );
@@ -69,47 +64,50 @@ class MushafPageWidget extends StatelessWidget {
     );
   }
 
-  Widget _line(MushafLine line, double fontSize) {
+  Widget _line(MushafLine line, MushafPageLayout layout) {
+    final fontSize = layout.fontSize;
+    final gap = fontSize * wordGapInEm;
     return switch (line) {
       SuraHeaderLine(:final sura) => _SuraHeader(sura: sura, fontSize: fontSize),
       BasmalaLine(:final words) => _Line(
-        centered: true,
-        children: [for (final w in words) _text(w, fontSize, selected: false)],
+        fit: false,
+        height: fontSize * lineHeightInEm,
+        children: [
+          for (final (i, w) in words.indexed) ...[
+            if (i > 0) SizedBox(width: gap),
+            _text(w, fontSize, selected: false),
+          ],
+        ],
       ),
       AyahLine(:final words, :final centered) => _Line(
-        centered: centered,
+        fit: !centered,
+        height: fontSize * lineHeightInEm,
         children: _ayahLine(
           [for (final w in words) if (w.kind != MushafWordKind.empty) w],
           fontSize,
-          centered: centered,
         ),
       ),
     };
   }
 
-  /// The words of a line. On a justified line the space between two words
-  /// stretches, and a tap there counts for the ayah of the word before it,
-  /// so no part of the line is dead to the finger.
-  List<Widget> _ayahLine(
-    List<MushafWord> words,
-    double fontSize, {
-    required bool centered,
-  }) {
-    if (centered) return [for (final w in words) _word(w, fontSize)];
-    final pad = EdgeInsets.symmetric(horizontal: fontSize * minGapInEm / 2);
+  /// The words of a line, one natural space apart. A tap on the space counts
+  /// for the ayah of the word before it, so no part of the line is dead to
+  /// the finger.
+  List<Widget> _ayahLine(List<MushafWord> words, double fontSize) {
     return [
       for (var i = 0; i < words.length; i++) ...[
         if (i > 0)
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () =>
-                  onAyahTap(AyahRef(words[i - 1].sura, words[i - 1].ayah)),
-              // As tall as the words: the line's height is theirs.
-              child: SizedBox(height: fontSize * lineHeightInEm),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () =>
+                onAyahTap(AyahRef(words[i - 1].sura, words[i - 1].ayah)),
+            // As tall as the words: the line's height is theirs.
+            child: SizedBox(
+              width: fontSize * wordGapInEm,
+              height: fontSize * lineHeightInEm,
             ),
           ),
-        Padding(padding: pad, child: _word(words[i], fontSize)),
+        _word(words[i], fontSize),
       ],
     ];
   }
@@ -160,40 +158,42 @@ class MushafPageWidget extends StatelessWidget {
   }
 }
 
-/// A line of words: spread across the width like print, or centred.
+/// A line of words at the natural spacing, [height] tall: fitted to the
+/// full width as a whole (scaled horizontally only), or centred.
 class _Line extends StatelessWidget {
-  final bool centered;
+  final bool fit;
+  final double height;
   final List<Widget> children;
 
-  const _Line({required this.centered, required this.children});
+  const _Line({
+    required this.fit,
+    required this.height,
+    required this.children,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final row = Row(
-          textDirection: TextDirection.rtl,
-          mainAxisSize: centered ? MainAxisSize.min : MainAxisSize.max,
-          mainAxisAlignment: centered
-              ? MainAxisAlignment.center
-              : MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          spacing: centered ? constraints.maxWidth / 60 : 0,
-          children: children,
-        );
-        // A justified line is as wide as the page, or as its words if they
-        // are wider; then it is scaled down, never wrapped: the line break is
-        // the Mushaf's.
-        return FittedBox(
-          fit: BoxFit.scaleDown,
-          child: centered
-              ? row
-              : ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                  child: IntrinsicWidth(child: row),
-                ),
-        );
-      },
+    final row = SizedBox(
+      height: height,
+      child: Row(
+        textDirection: TextDirection.rtl,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: children,
+      ),
+    );
+    return Center(
+      child: SizedBox(
+        width: fit ? double.infinity : null,
+        height: height,
+        // A justified line is stretched or narrowed to the width; a centred
+        // one only ever shrinks, should it be wider. Neither wraps: the line
+        // break is the Mushaf's.
+        child: FittedBox(
+          fit: fit ? BoxFit.fill : BoxFit.scaleDown,
+          child: row,
+        ),
+      ),
     );
   }
 }

@@ -5,22 +5,29 @@ import 'package:flutter/painting.dart';
 import '../../domain/entities/mushaf_page.dart';
 
 /// How big a Mushaf page's text is drawn, so that its lines fill the width the
-/// way print fills it.
+/// way print fills them, with no room between words but the font's own space.
 ///
-/// Print justifies every line by stretching its letters; the digital Hafs font
-/// cannot, so a justified line can only grow its word gaps. If every page were
-/// drawn at the size its *widest possible* line needs, an ordinary line would
-/// be left with gaps of almost a whole em. Instead each page is drawn at the
-/// size its own widest line needs: that line fills the width with
-/// [minGapInEm] between its words, and the others are left with gaps close to
-/// the Mushaf's own.
+/// Print fills every line by stretching its letters. The digital Hafs font
+/// cannot, and its words are never edited, so the room has to come from
+/// elsewhere. It never comes from the gaps: two words are always one natural
+/// space ([wordGapInEm]) apart. Instead:
+///
+/// * each page is drawn at one size, chosen from its own lines' measured
+///   widths, and kept within [sizeBand] of the typical page so the text does
+///   not look as if it changes size from page to page;
+/// * each justified line is then fitted to the width as a whole, scaled
+///   horizontally by [MushafPageMetrics.lineScale] — slightly wider where
+///   print stretches its letters, slightly narrower where it packs them.
+///
+/// Lines that are short in print (sura ends, pages 1 and 2) are centred at the
+/// natural spacing and not scaled.
 class MushafPageLayout {
   /// The font size of the page's words.
   final double fontSize;
 
-  /// The width the page's lines are justified across: the page's width, or
-  /// less where the height would not take a font that size (a tablet), so the
-  /// text block keeps print's proportions instead of opening its gaps.
+  /// The width the page's lines fill: the page's width, or less where the
+  /// height would not take a font that size (a tablet), so the text block
+  /// keeps print's proportions.
   final double textWidth;
 
   /// The height of each of the page's line slots.
@@ -35,19 +42,25 @@ class MushafPageLayout {
   /// The Mushaf's page height, in lines.
   static const int linesPerPage = 15;
 
-  /// The least room left between two words of a justified line.
-  static const double minGapInEm = 0.15;
+  /// The room between two words, in em: the advance of the font's own space
+  /// (U+0020 in KFGQPC Uthmanic Hafs v2.0 is 0.2197 em; tested).
+  static const double wordGapInEm = 0.22;
 
   /// Height of a line of words, in em: room for the marks above and below.
   static const double lineHeightInEm = 1.6;
 
-  /// The width given to a page with no justified line (pages 1 and 2): the
-  /// median page's, so their words are the size of an ordinary page's
-  /// (tested against the measured pages).
-  static const double typicalWidthInEm = 17.3;
+  /// The median justified line at the natural spacing (16.13 em; tested): an
+  /// ordinary page is drawn so that it fills the width, and pages with no
+  /// justified line (1 and 2) are drawn at this size.
+  static const double typicalWidthInEm = 16.13;
 
-  /// Lays out a page whose widest justified line is [widthInEm] wide (as
-  /// [MushafPageMetrics] measures it) in a box of [size].
+  /// How far a page's size may move from the typical page's, either way: 5%.
+  /// Wider bands barely help (the stretch within a page does not depend on
+  /// it), and the size must not visibly change from page to page.
+  static const double sizeBand = 0.05;
+
+  /// Lays out a page [widthInEm] wide (as [MushafPageMetrics.widthInEm]
+  /// gives it) in a box of [size].
   factory MushafPageLayout.fit({
     required double widthInEm,
     required Size size,
@@ -58,8 +71,7 @@ class MushafPageLayout {
       // Each of the 15 lines gets the same slot, as on paper.
       lineHeight = size.height / linesPerPage;
       // A line of text is as tall as its height rounded up to a whole pixel,
-      // so the words must fit in the slot's whole pixels, or the line would
-      // be scaled down and no longer fill the width.
+      // so the words must fit in the slot's whole pixels.
       fontSize = math.min(
         fontSize,
         lineHeight.floorToDouble() / lineHeightInEm,
@@ -82,9 +94,12 @@ abstract final class MushafPageMetrics {
 
   static final Expando<double> _widths = Expando('mushaf page width');
 
-  /// The width, in em, of the page's widest justified line: its words side by
-  /// side with [MushafPageLayout.minGapInEm] between each two. A page with no
-  /// justified line gets [MushafPageLayout.typicalWidthInEm].
+  /// The width, in em, a page's lines are fitted to: its size is
+  /// `width / widthInEm`. It sits between the page's widest and narrowest
+  /// justified lines (at the natural spacing), so that the most any of them
+  /// is stretched equals the most any is narrowed. It is kept within
+  /// [MushafPageLayout.sizeBand] of [MushafPageLayout.typicalWidthInEm]. A
+  /// page with no justified line gets the typical width.
   ///
   /// Measured once per page object (the reader keeps its pages), so turning
   /// back to a page costs nothing.
@@ -94,6 +109,24 @@ abstract final class MushafPageMetrics {
 
   /// Whether [page] has been measured.
   static bool isMeasured(MushafPage page) => _widths[page] != null;
+
+  /// How much a justified line of [words] is scaled horizontally to fill a
+  /// page [pageWidthInEm] wide: above 1 it is stretched, below 1 narrowed.
+  static double lineScale(
+    Iterable<MushafWord> words, {
+    required double pageWidthInEm,
+    required String fontFamily,
+  }) => pageWidthInEm / naturalWidthInEm(words, fontFamily: fontFamily);
+
+  /// [words] side by side with one natural space between each two, in em.
+  static double naturalWidthInEm(
+    Iterable<MushafWord> words, {
+    required String fontFamily,
+  }) {
+    final count = words.where((w) => w.kind != MushafWordKind.empty).length;
+    return glyphWidthInEm(words, fontFamily: fontFamily) +
+        math.max(0, count - 1) * MushafPageLayout.wordGapInEm;
+  }
 
   /// [words]' glyphs side by side, in em, without any gap.
   static double glyphWidthInEm(
@@ -117,17 +150,23 @@ abstract final class MushafPageMetrics {
 
   static double _measure(MushafPage page, String fontFamily) {
     double? widest;
+    double? narrowest;
     for (final line in page.lines) {
       if (line is! AyahLine || line.centered) continue;
-      final count = line.words
-          .where((w) => w.kind != MushafWordKind.empty)
-          .length;
-      if (count == 0) continue;
-      final width =
-          glyphWidthInEm(line.words, fontFamily: fontFamily) +
-          (count - 1) * MushafPageLayout.minGapInEm;
-      widest = math.max(widest ?? 0, width);
+      if (!line.words.any((w) => w.kind != MushafWordKind.empty)) continue;
+      final width = naturalWidthInEm(line.words, fontFamily: fontFamily);
+      widest = math.max(widest ?? width, width);
+      narrowest = math.min(narrowest ?? width, width);
     }
-    return widest ?? MushafPageLayout.typicalWidthInEm;
+    const typical = MushafPageLayout.typicalWidthInEm;
+    if (widest == null) return typical;
+    // Size = typical / width, so a size within the band is a width within
+    // typical / (1 ± band).
+    return math
+        .sqrt(widest * narrowest!)
+        .clamp(
+          typical / (1 + MushafPageLayout.sizeBand),
+          typical / (1 - MushafPageLayout.sizeBand),
+        );
   }
 }
