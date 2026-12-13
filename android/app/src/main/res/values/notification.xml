@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The accent Android tints a notification's small icon and actions
+         with: the app's gold (AppColors.primaryColor). -->
+    <color name="notification_gold">#E2BE7F</color>
+</resources>

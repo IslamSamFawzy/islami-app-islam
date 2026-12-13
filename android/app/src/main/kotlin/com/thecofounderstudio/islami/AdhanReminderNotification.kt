@@ -10,6 +10,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 
 /**
@@ -41,7 +42,8 @@ object AdhanReminderNotification {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_islami)
+            .setColor(ContextCompat.getColor(context, R.color.notification_gold))
             .setContentTitle("الأذان")
             .setContentText("حان وقت صلاة $prayer")
             .setCategory(NotificationCompat.CATEGORY_ALARM)

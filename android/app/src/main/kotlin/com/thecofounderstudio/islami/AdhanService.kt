@@ -16,6 +16,7 @@ import android.os.Build
 import android.util.Log
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 
 /**
  * Foreground service that plays the full adhan when a prayer time fires, even
@@ -105,7 +106,8 @@ class AdhanService : Service() {
         // Not setSilent: that would also stop the heads-up. The channel has
         // no sound and no vibration, so the only thing heard is the adhan.
         val notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_islami)
+            .setColor(ContextCompat.getColor(this, R.color.notification_gold))
             .setContentTitle("الأذان")
             .setContentText("حان وقت صلاة $prayer")
             .setOngoing(true)

@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../theme/app_colors.dart';
 import 'audio_player_service.dart';
 
 /// Starts the background player: audio_service runs [JustAudioHandler] behind
@@ -15,7 +16,7 @@ import 'audio_player_service.dart';
 /// resumes when that ends.
 Future<AudioPlayerService> startBackgroundAudio({
   required PlaybackGate gate,
-  String notificationIcon = 'mipmap/ic_launcher',
+  String notificationIcon = 'drawable/ic_stat_islami',
 }) async {
   final session = await AudioSession.instance;
   await session.configure(const AudioSessionConfiguration.speech());
@@ -28,6 +29,8 @@ Future<AudioPlayerService> startBackgroundAudio({
       androidNotificationChannelDescription:
           'Controls for the Quran or radio playing in the background',
       androidNotificationIcon: notificationIcon,
+      // The gold accent every notification of the app uses.
+      notificationColor: AppColors.primaryColor,
       // Paused audio leaves the foreground, so its notification can be
       // swiped away and the service can stop.
       androidStopForegroundOnPause: true,

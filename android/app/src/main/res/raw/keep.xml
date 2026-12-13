@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resource shrinking cannot see names that only Dart uses: the media
+     notification (audio_service) and flutter_local_notifications find the
+     status-bar icon by its name at run time. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_islami" />

@@ -22,7 +22,8 @@ class LocalNotificationService implements NotificationService {
   Future<void> init() async {
     if (_initialized) return;
 
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    // The monochrome status-bar mosque (res/drawable-*/ic_stat_islami).
+    const androidInit = AndroidInitializationSettings('@drawable/ic_stat_islami');
     const iosInit = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
